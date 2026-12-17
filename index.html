@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>BESTFOOT SCOUTING</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#04567c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="BESTFOOT SCOUTING">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <h1 id="screen-title">Partite</h1>
+  <button class="icon-btn" id="btn-back" hidden aria-label="Indietro">‹ Indietro</button>
+</header>
+
+<main id="app">
+
+  <!-- TAB PARTITE -->
+  <section class="view active" id="view-matches">
+    <img class="brand" src="icons/logo.png" alt="BESTFOOT SCOUTING">
+    <label class="btn primary big" for="photo-input">
+      <input type="file" id="photo-input" accept="image/*" capture="environment" hidden>
+      Nuova partita da foto distinta
+    </label>
+    <button class="btn" id="btn-manual-match">Nuova partita manuale</button>
+    <h2 class="section-title">Archivio</h2>
+    <ul class="match-list" id="match-list"></ul>
+    <p class="empty" id="matches-empty">Nessuna partita. Scatta la foto di una distinta per iniziare.</p>
+  </section>
+
+  <!-- DETTAGLIO PARTITA -->
+  <section class="view" id="view-match">
+    <div class="match-head">
+      <input type="text" id="match-title" placeholder="Titolo partita" autocomplete="off">
+      <div class="row">
+        <input type="date" id="match-date">
+        <input type="text" id="match-competition" placeholder="Competizione" autocomplete="off">
+      </div>
+    </div>
+
+    <div class="team-switch" role="tablist">
+      <button role="tab" class="active" data-team="A" id="tab-team-A">Squadra A</button>
+      <button role="tab" data-team="B" id="tab-team-B">Squadra B</button>
+    </div>
+
+    <div class="team-panel" id="team-panel">
+      <input type="text" id="team-name" placeholder="Nome squadra" autocomplete="off">
+
+      <div class="pitch-wrap">
+        <svg id="pitch" viewBox="0 0 680 1050" preserveAspectRatio="xMidYMid meet" aria-label="Campo da calcio">
+          <rect width="680" height="1050" fill="#2f6b3f"/>
+          <g class="stripes" fill="#2a6238">
+            <rect y="0" width="680" height="105"/><rect y="210" width="680" height="105"/>
+            <rect y="420" width="680" height="105"/><rect y="630" width="680" height="105"/>
+            <rect y="840" width="680" height="105"/>
+          </g>
+          <g class="lines" fill="none" stroke="#f2f0e6" stroke-width="4">
+            <rect x="30" y="30" width="620" height="990"/>
+            <line x1="30" y1="525" x2="650" y2="525"/>
+            <circle cx="340" cy="525" r="91"/>
+            <rect x="138" y="30" width="404" height="165"/>
+            <rect x="248" y="30" width="184" height="55"/>
+            <rect x="138" y="855" width="404" height="165"/>
+            <rect x="248" y="965" width="184" height="55"/>
+          </g>
+          <g id="tokens"></g>
+        </svg>
+        <div class="pitch-actions">
+          <button class="btn small" id="btn-auto-layout">Schiera 4-4-2</button>
+          <button class="btn small" id="btn-reset-pos">Azzera posizioni</button>
+        </div>
+      </div>
+
+      <ul class="player-list" id="player-list"></ul>
+      <button class="btn" id="btn-add-player">+ Aggiungi giocatore</button>
+    </div>
+  </section>
+
+  <!-- TAB PREFERITI -->
+  <section class="view" id="view-favorites">
+    <input type="search" id="fav-search" placeholder="Cerca nome, squadra o note" autocomplete="off">
+    <div class="chips" id="fav-filters"></div>
+    <button class="btn primary" id="btn-fav-xlsx">Esporta preferiti in Excel</button>
+    <ul class="fav-list" id="fav-list"></ul>
+    <p class="empty" id="fav-empty">Nessun preferito. Tocca la stellina su un giocatore.</p>
+  </section>
+
+  <!-- TAB IMPOSTAZIONI -->
+  <section class="view" id="view-settings">
+    <h2 class="section-title">Estrazione dalla foto</h2>
+    <label class="field">Servizio
+      <select id="set-provider">
+        <option value="none">Nessuno (inserimento manuale)</option>
+        <option value="claude">Claude (Anthropic)</option>
+        <option value="openai">OpenAI</option>
+      </select>
+    </label>
+    <label class="field">API Key
+      <input type="password" id="set-apikey" placeholder="Incolla la chiave" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </label>
+    <label class="field">Modello
+      <input type="text" id="set-model" placeholder="es. claude-sonnet-4-5 / gpt-4o" autocapitalize="off" spellcheck="false">
+    </label>
+    <p class="hint">La chiave resta solo su questo iPhone. La foto viene inviata al servizio scelto solo quando avvii l'estrazione.</p>
+
+    <h2 class="section-title">Backup</h2>
+    <button class="btn" id="btn-export">Esporta backup JSON</button>
+    <label class="btn" for="import-input">
+      Importa backup JSON
+      <input type="file" id="import-input" accept="application/json,.json" hidden>
+    </label>
+    <p class="hint" id="backup-info"></p>
+
+    <button class="btn danger" id="btn-wipe">Cancella tutti i dati</button>
+  </section>
+
+</main>
+
+<!-- Foglio di conferma estrazione -->
+<div class="sheet" id="sheet" hidden>
+  <div class="sheet-card">
+    <h3 id="sheet-title">Controlla i giocatori</h3>
+    <img id="sheet-photo" alt="Distinta">
+    <div class="sheet-body" id="sheet-body"></div>
+    <div class="row">
+      <button class="btn" id="sheet-cancel">Annulla</button>
+      <button class="btn primary" id="sheet-ok">Crea partita</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<nav class="tabbar">
+  <button class="tab active" data-view="matches">Partite</button>
+  <button class="tab" data-view="favorites">Preferiti <span class="badge" id="fav-count">0</span></button>
+  <button class="tab" data-view="settings">Impostazioni</button>
+</nav>
+
+<script src="xlsx.mini.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

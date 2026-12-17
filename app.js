@@ -31,10 +31,121 @@ function show(v) {
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => show(t.dataset.view));
 $('btn-back').onclick = () => show('matches');
 
+/* ---------- Risultato e marcatori ---------- */
+// Dati opzionali: le partite della versione precedente restano invariate.
+const scoreValue = x => {
+  if (typeof x === 'string' && /^\d{1,3}$/.test(x)) x = Number(x);
+  return Number.isInteger(x) && x >= 0 && x <= 999 ? x : null;
+};
+const scoreText = m => {
+  const a=scoreValue(m?.score?.A), b=scoreValue(m?.score?.B);
+  return a===null && b===null ? '' : (a ?? '–') + ' – ' + (b ?? '–');
+};
+const matchGoals = m => Array.isArray(m?.goals) ? m.goals : [];
+const teamLabel = (m,t) => m?.teams?.[t]?.name || 'Squadra '+t;
+const minuteText = x => String(x ?? '').replace(/[’'′\s]/g,'').slice(0,12);
+const validMinute = x => /^(?:\d{0,3}|\d{1,3}\+\d{0,3})$/.test(x);
+function setScore(t,value) {
+  if(readOnly || !cur || !['A','B'].includes(t))return;
+  const n=scoreValue(value);
+  if(value!=='' && value!==null && n===null)return;
+  if(scoreValue(cur.score?.[t])===n)return;
+  cur.score={A:scoreValue(cur.score?.A),B:scoreValue(cur.score?.B),[t]:n};
+  touch();
+}
+function addGoal(t) {
+  if(readOnly || !cur || !['A','B'].includes(t))return null;
+  const goal={id:uid('g'),team:t,scorer:'',minute:''};
+  cur.goals=[...matchGoals(cur),goal];
+  touch();return goal;
+}
+function changeGoal(id,field,value) {
+  if(readOnly || !cur || !['scorer','minute'].includes(field))return false;
+  const goal=matchGoals(cur).find(g=>g.id===id);
+  if(!goal)return false;
+  let next=String(value ?? '');
+  if(field==='minute') {
+    next=minuteText(next);
+    if(!validMinute(next))return false;
+  } else next=next.slice(0,160);
+  if(goal[field]!==next){goal[field]=next;touch();}
+  return true;
+}
+function removeGoal(id) {
+  if(readOnly || !cur)return false;
+  const list=matchGoals(cur);
+  if(!list.some(g=>g.id===id))return false;
+  cur.goals=list.filter(g=>g.id!==id);touch();return true;
+}
+function renderScoreNames() {
+  if(!$('match-score') || !cur)return;
+  for(const t of ['A','B']){
+    const name=teamLabel(cur,t);
+    $('score-name-'+t).textContent=name;
+    $('goals-name-'+t).textContent=name;
+    $('score-'+t).setAttribute('aria-label','Gol '+name);
+    $('goal-add-'+t).setAttribute('aria-label','Aggiungi gol '+name);
+  }
+}
+function renderGoalOptions() {
+  if(!$('match-score') || !cur)return;
+  for(const t of ['A','B']) {
+    const names=[...new Set(cur.teams[t].players.map(p=>String(p.name || '').trim()).filter(Boolean))];
+    $('goal-players-'+t).innerHTML=names.map(name=>'<option value="'+esc(name)+'"></option>').join('');
+  }
+}
+function renderGoalLists() {
+  if(!$('match-score') || !cur)return;
+  for(const t of ['A','B']){
+    const goals=matchGoals(cur).filter(g=>g.team===t);
+    $('goals-'+t).innerHTML=goals.map(g=>`<li class="goal-row" data-goal="${esc(g.id)}">
+      <input class="goal-scorer" data-goal-field="scorer" type="text" list="goal-players-${t}" maxlength="160" placeholder="Marcatore" aria-label="Nome del marcatore" value="${esc(g.scorer)}" autocomplete="off">
+      <input class="goal-minute" data-goal-field="minute" type="text" maxlength="12" placeholder="45+2" aria-label="Minuto del gol (es. 45+2)" value="${esc(g.minute)}" autocomplete="off">
+      <button class="goal-delete" type="button" data-goal-del="${esc(g.id)}" aria-label="Elimina gol">×</button>
+    </li>`).join('');
+    $('goals-empty-'+t).hidden=goals.length>0 || !readOnly;
+    $('goals-columns-'+t).hidden=!goals.length;
+  }
+  applyMode();
+}
+function renderScore() {
+  if(!$('match-score') || !cur)return;
+  for(const t of ['A','B']) $('score-'+t).value=scoreValue(cur.score?.[t]) ?? '';
+  renderScoreNames();renderGoalOptions();renderGoalLists();
+}
+// Compatibile con una PWA eventualmente ancora in aggiornamento.
+if($('match-score')) for(const t of ['A','B']){
+  $('score-'+t).oninput=e=>{
+    if(readOnly || !cur)return;
+    const value=e.target.value;
+    if(value!=='' && scoreValue(value)===null){e.target.value=scoreValue(cur.score?.[t]) ?? '';return;}
+    setScore(t,value);
+  };
+  $('goal-add-'+t).onclick=()=>{
+    const goal=addGoal(t);
+    if(!goal)return;
+    renderGoalLists();
+    $('goals-'+t).querySelector('li[data-goal="'+goal.id+'"] .goal-scorer')?.focus();
+  };
+  $('goals-'+t).addEventListener('input',e=>{
+    if(readOnly || !cur)return;
+    const row=e.target.closest('[data-goal]'),field=e.target.dataset.goalField;
+    if(!row || !field)return;
+    const changed=changeGoal(row.dataset.goal,field,e.target.value);
+    const goal=matchGoals(cur).find(g=>g.id===row.dataset.goal);
+    if(goal && (!changed || field==='minute')) e.target.value=goal[field] ?? '';
+  });
+  $('goals-'+t).addEventListener('click',e=>{
+    if(readOnly || !cur)return;
+    const btn=e.target.closest('[data-goal-del]');
+    if(btn && confirm('Eliminare questo gol?') && removeGoal(btn.dataset.goalDel))renderGoalLists();
+  });
+}
+
 /* ---------- Partite ---------- */
 function renderMatches() {
   const l = [...S.matches].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  $('match-list').innerHTML = l.map(m => `<li data-id="${esc(m.id)}"><div><div class="title">${esc(m.title)}</div><div class="meta">${esc(m.date)} · ${m.teams.A.players.length + m.teams.B.players.length} giocatori</div></div>${readOnly ? '' : `<button class="chip" data-del="${esc(m.id)}">Elimina</button>`}</li>`).join('');
+  $('match-list').innerHTML = l.map(m => `<li data-id="${esc(m.id)}"><div><div class="title">${esc(m.title)}</div><div class="meta">${esc(m.date)} · ${m.teams.A.players.length + m.teams.B.players.length} giocatori</div>${scoreText(m) ? `<div class="archive-score" aria-label="Risultato">${esc(scoreText(m))}</div>` : ''}</div>${readOnly ? '' : `<button class="chip" data-del="${esc(m.id)}">Elimina</button>`}</li>`).join('');
   $('matches-empty').hidden = l.length > 0; badge();
 }
 $('match-list').onclick = e => {
@@ -46,13 +157,13 @@ function openMatch(id) {
   cur = S.matches.find(m => m.id === id); if (!cur) return; team = 'A'; sel = null;
   $('match-title').value = cur.title; $('match-date').value = cur.date; $('match-competition').value = cur.competition || '';
   $('match-photo-details').hidden=!cur.sheetPhoto; $('match-photo-details').open=false; if (cur.sheetPhoto) $('match-photo').src=cur.sheetPhoto; else $('match-photo').removeAttribute('src');
-  renderTeam(); show('match');
+  renderScore(); renderTeam(); show('match');
 }
 $('match-title').oninput = e => { if (readOnly) return; cur.title = e.target.value; touch(); };
 $('match-date').oninput = e => { if (readOnly) return; cur.date = e.target.value; touch(); };
 $('match-competition').oninput = e => { if (readOnly) return; cur.competition = e.target.value; touch(); };
 document.querySelectorAll('.team-switch button').forEach(b => b.onclick = () => { team = b.dataset.team; renderTeam(); });
-$('team-name').oninput = e => { if (readOnly) return; T().name = e.target.value; $('tab-team-' + team).textContent = e.target.value || 'Squadra ' + team; touch(); };
+$('team-name').oninput = e => { if (readOnly) return; T().name = e.target.value; $('tab-team-' + team).textContent = e.target.value || 'Squadra ' + team; renderScoreNames(); touch(); };
 
 /* ---------- Giocatori ---------- */
 function renderTeam() {
@@ -74,7 +185,7 @@ pl.addEventListener('input', e => {
   const li = e.target.closest('li'); if (!li) return;
   const p = T().players.find(x => x.id === li.dataset.id), c = e.target.classList;
   if (c.contains('p-num')) { const v = e.target.value.trim(); p.number = /^\d+$/.test(v) ? +v : v; renderTokens(); }
-  else if (c.contains('p-name')) p.name = e.target.value;
+  else if (c.contains('p-name')) { p.name = e.target.value; renderGoalOptions(); }
   else if (c.contains('p-note')) p.note = e.target.value;
   touch(); updateCaption();
 });
@@ -88,7 +199,7 @@ pl.addEventListener('focusin', e => { const li = e.target.closest('li'); if (li 
 $('btn-add-player').onclick = () => {
   if (readOnly) return;
   T().players.push({ id: uid('p'), number: '', name: '', note: '', favorite: false, pos: null });
-  renderTeam(); touch(); const n = pl.querySelectorAll('.p-num'); n[n.length - 1].focus();
+  renderTeam(); renderGoalOptions(); touch(); const n = pl.querySelectorAll('.p-num'); n[n.length - 1].focus();
 };
 
 /* ---------- Campo e gettoni ---------- */
@@ -295,11 +406,13 @@ $('btn-archive-json').onclick = () => void exportArchive();
 $('btn-archive-xlsx').onclick = () => {
   if (!S.matches.length) return toast('Nessuna partita da esportare');
   if (typeof XLSX === 'undefined') return toast('Libreria Excel non caricata');
-  const matches = S.matches.map(m => ({Partita:m.title,Data:m.date,Competizione:m.competition || '',Squadra_A:m.teams.A.name,Squadra_B:m.teams.B.name,Giocatori:m.teams.A.players.length+m.teams.B.players.length}));
+  const matches = S.matches.map(m => ({Partita:m.title,Data:m.date,Competizione:m.competition || '',Squadra_A:m.teams.A.name,Squadra_B:m.teams.B.name,Gol_A:scoreValue(m.score?.A) ?? '',Gol_B:scoreValue(m.score?.B) ?? '',Risultato:scoreText(m),Giocatori:m.teams.A.players.length+m.teams.B.players.length}));
   const players = S.matches.flatMap(m => ['A','B'].flatMap(t => m.teams[t].players.map(p => ({Partita:m.title,Data:m.date,Competizione:m.competition || '',Squadra:m.teams[t].name,Modulo:m.teams[t].formation || '',Numero:p.number,Nome:p.name,Note:p.note,Preferito:p.favorite ? 'Sì' : 'No',Posizione_X:p.pos?.x ?? '',Posizione_Y:p.pos?.y ?? ''}))));
+  const goals = S.matches.flatMap(m => matchGoals(m).map(g=>({Partita:m.title,Data:m.date,Competizione:m.competition || '',Squadra:teamLabel(m,g.team),Marcatore:g.scorer,Minuto:g.minute})));
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(matches),'Partite');
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(players),'Giocatori');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(goals,{header:['Partita','Data','Competizione','Squadra','Marcatore','Minuto']}),'Marcatori');
   saveBlob(new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'bestfoot-archivio-'+new Date().toISOString().slice(0,10)+'.xlsx');
 };
 $('import-input').onchange = async e => {

@@ -268,3 +268,40 @@ body.locked .auth-screen { display:block; }
 
 #match-photo-details {padding:8px 10px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);margin-bottom:10px;}
 #match-photo {display:block;width:100%;max-height:70vh;object-fit:contain;margin-top:8px;}
+
+/* Risultato e marcatori — scheda partita */
+.match-score {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 14px;
+  margin: 0 0 12px;
+}
+.match-score h2 { font-size: 15px; margin: 0 0 10px; font-weight: 700; }
+.scoreboard { display: grid; grid-template-columns: minmax(0,1fr) 20px minmax(0,1fr); align-items: end; gap: 8px; }
+.score-team { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+.score-team span { flex: 1; width: 100%; text-align: center; overflow-wrap: anywhere; font-weight: 600; font-size: 13px; }
+.score-team input { text-align: center; width: 88px; max-width: 100%; min-height: 48px; font-weight: 700; font-size: 25px; padding: 4px 8px; font-variant-numeric: tabular-nums; }
+.score-team input::-webkit-inner-spin-button,.score-team input::-webkit-outer-spin-button { appearance: none; -webkit-appearance: none; margin: 0; }
+.score-team input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+.score-separator { align-self: end; padding-bottom: 12px; font-weight: 700; text-align: center; }
+.goals-section { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+.goals-section h3 { font-size: 14px; margin: 0 0 8px; }
+.goals-team + .goals-team { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.goals-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
+.goals-heading strong { font-size: 14px; min-width: 0; overflow-wrap: anywhere; }
+.goal-add { flex-shrink: 0; min-height: 36px; }
+.goals-list { list-style: none; padding: 0; margin: 0; }
+.goal-row { display: grid; grid-template-columns: minmax(0,1fr) 82px 36px; gap: 6px; align-items: center; margin-top: 8px; }
+.goal-row input { min-width: 0; min-height: 42px; }
+.goal-minute { text-align: center; padding: 6px 4px; font-variant-numeric: tabular-nums; }
+.goal-delete { display: grid; place-items: center; width: 36px; height: 40px; background: transparent; border: 1px solid var(--line); border-radius: 9px; color: var(--danger); font-size: 23px; cursor: pointer; }
+.goals-empty { margin: 4px 0; }
+.readonly .goal-row { grid-template-columns: minmax(0,1fr) 82px; }
+.archive-score { display: inline-block; font-size: 15px; font-weight: 700; color: var(--ink); margin-top: 5px; font-variant-numeric: tabular-nums; }
+@media (max-width: 340px) { .match-score { padding: 10px; } .goal-row { grid-template-columns: minmax(0,1fr) 70px 32px; gap: 5px; } .goal-delete { width: 32px; } .readonly .goal-row { grid-template-columns: minmax(0,1fr) 70px; } }
+
+.goals-columns { display: grid; grid-template-columns: minmax(0,1fr) 82px 36px; gap: 6px; margin: 6px 0 -3px; font-size: 12px; color: var(--muted); }
+.goals-columns span:nth-child(2) { text-align: center; }
+.readonly .goals-columns { grid-template-columns: minmax(0,1fr) 82px; }
+@media (max-width: 340px) { .goals-columns { grid-template-columns: minmax(0,1fr) 70px 32px; } .readonly .goals-columns { grid-template-columns: minmax(0,1fr) 70px; } }

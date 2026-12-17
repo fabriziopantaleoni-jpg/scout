@@ -30,6 +30,26 @@ function matchData(raw) {
       if (p.pos != null && (!Number.isFinite(p.pos.x) || !Number.isFinite(p.pos.y) || p.pos.x<0 || p.pos.x>1 || p.pos.y<0 || p.pos.y>1)) throw new Error('Posizione gettone non valida nella partita '+m.id);
     });
   }
+  // Risultato e marcatori sono opzionali e non vengono aggiunti alle vecchie partite.
+  if(m.score != null) {
+    if(typeof m.score !== 'object' || Array.isArray(m.score))throw new Error('Risultato non valido nella partita '+m.id);
+    for(const t of ['A','B']){
+      const v=m.score[t];
+      if(v != null && v!=='' && scoreValue(v)===null)throw new Error('Risultato non valido nella partita '+m.id);
+      if(v!==undefined)m.score[t]=scoreValue(v);
+    }
+  }
+  if(m.goals != null){
+    if(!Array.isArray(m.goals))throw new Error('Marcatori non validi nella partita '+m.id);
+    const ids=new Set();
+    for(const g of m.goals){
+      if(!g || !validID(g.id) || ids.has(g.id) || !['A','B'].includes(g.team))throw new Error('Gol non valido nella partita '+m.id);
+      ids.add(g.id);
+      g.scorer=textField(g.scorer).slice(0,160);
+      g.minute=minuteText(g.minute);
+      if(!validMinute(g.minute))throw new Error('Minuto gol non valido nella partita '+m.id);
+    }
+  }
   return m;
 }
 function validateMatches(data) {
@@ -127,7 +147,8 @@ function applyMode() {
   document.querySelector('label[for="photo-input"]').hidden=readOnly;
   $('btn-manual-match').hidden=readOnly;
   $('btn-add-player').hidden=readOnly;
-  for (const el of document.querySelectorAll('#match-title,#match-date,#match-competition,#team-name,#formation,#player-list input,#player-list .star,#fav-list textarea,#fav-list .star')) el.disabled=readOnly;
+  for (const el of document.querySelectorAll('#match-title,#match-date,#match-competition,#team-name,#formation,#player-list input,#player-list .star,#fav-list textarea,#fav-list .star,#match-score input,#match-score .goal-add,#match-score .goal-delete')) el.disabled=readOnly;
+  for(const el of document.querySelectorAll('#match-score .goal-add,#match-score .goal-delete'))el.hidden=readOnly;
   updateSync();
 }
 function setBusy(on) {

@@ -83,6 +83,36 @@
       </div>
     </div>
 
+    <section class="match-score" id="match-score" aria-labelledby="score-heading">
+      <h2 id="score-heading">Risultato</h2>
+      <div class="scoreboard">
+        <label class="score-team"><span id="score-name-A">Squadra A</span>
+          <input type="number" id="score-A" min="0" max="999" step="1" inputmode="numeric" placeholder="–" aria-label="Gol squadra A">
+        </label>
+        <span class="score-separator" aria-hidden="true">–</span>
+        <label class="score-team"><span id="score-name-B">Squadra B</span>
+          <input type="number" id="score-B" min="0" max="999" step="1" inputmode="numeric" placeholder="–" aria-label="Gol squadra B">
+        </label>
+      </div>
+      <div class="goals-section">
+        <h3>Marcatori</h3>
+        <div class="goals-team">
+          <div class="goals-heading"><strong id="goals-name-A">Squadra A</strong><button class="chip goal-add" id="goal-add-A" type="button" aria-label="Aggiungi gol squadra A">+ Gol</button></div>
+          <div class="goals-columns" id="goals-columns-A" hidden><span>Marcatore</span><span>Minuto</span></div>
+          <ul class="goals-list" id="goals-A"></ul>
+          <p class="hint goals-empty" id="goals-empty-A" hidden>Nessun marcatore inserito.</p>
+          <datalist id="goal-players-A"></datalist>
+        </div>
+        <div class="goals-team">
+          <div class="goals-heading"><strong id="goals-name-B">Squadra B</strong><button class="chip goal-add" id="goal-add-B" type="button" aria-label="Aggiungi gol squadra B">+ Gol</button></div>
+          <div class="goals-columns" id="goals-columns-B" hidden><span>Marcatore</span><span>Minuto</span></div>
+          <ul class="goals-list" id="goals-B"></ul>
+          <p class="hint goals-empty" id="goals-empty-B" hidden>Nessun marcatore inserito.</p>
+          <datalist id="goal-players-B"></datalist>
+        </div>
+      </div>
+    </section>
+
     <details id="match-photo-details" hidden><summary>Visualizza distinta originale</summary><img id="match-photo" alt="Foto della distinta"></details>
 
     <div class="team-switch" role="tablist">

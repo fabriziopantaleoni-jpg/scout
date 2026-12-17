@@ -305,3 +305,9 @@ body.locked .auth-screen { display:block; }
 .goals-columns span:nth-child(2) { text-align: center; }
 .readonly .goals-columns { grid-template-columns: minmax(0,1fr) 82px; }
 @media (max-width: 340px) { .goals-columns { grid-template-columns: minmax(0,1fr) 70px 32px; } .readonly .goals-columns { grid-template-columns: minmax(0,1fr) 70px; } }
+
+/* Modalità risultato: il controllo è utilizzabile anche su schermi piccoli. */
+.score-mode { display:flex; align-items:center; justify-content:center; gap:8px; margin:12px 0 0; font-size:14px; font-weight:600; cursor:pointer; }
+.score-mode input[type=checkbox] { -webkit-appearance:checkbox; appearance:auto; width:19px; height:19px; min-height:0; flex:0 0 19px; padding:0; margin:0; accent-color:var(--turf-2); }
+.score-mode-hint { font-size:12px; text-align:center; margin:5px 0 0; }
+.score-team input:disabled { color:var(--ink); -webkit-text-fill-color:var(--ink); opacity:1; }

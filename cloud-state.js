@@ -31,6 +31,7 @@ function matchData(raw) {
     });
   }
   // Risultato e marcatori sono opzionali e non vengono aggiunti alle vecchie partite.
+  if(m.scoreMode!=null && !['auto','manual'].includes(m.scoreMode))throw new Error('Modalità risultato non valida nella partita '+m.id);
   if(m.score != null) {
     if(typeof m.score !== 'object' || Array.isArray(m.score))throw new Error('Risultato non valido nella partita '+m.id);
     for(const t of ['A','B']){
@@ -149,6 +150,10 @@ function applyMode() {
   $('btn-add-player').hidden=readOnly;
   for (const el of document.querySelectorAll('#match-title,#match-date,#match-competition,#team-name,#formation,#player-list input,#player-list .star,#fav-list textarea,#fav-list .star,#match-score input,#match-score .goal-add,#match-score .goal-delete')) el.disabled=readOnly;
   for(const el of document.querySelectorAll('#match-score .goal-add,#match-score .goal-delete'))el.hidden=readOnly;
+  // Non riabilitare per errore i due campi calcolati automaticamente.
+  if(cur && typeof usesAutoScore==='function' && $('match-score')){
+    for(const t of ['A','B'])$('score-'+t).disabled=readOnly || usesAutoScore(cur);
+  }
   updateSync();
 }
 function setBusy(on) {

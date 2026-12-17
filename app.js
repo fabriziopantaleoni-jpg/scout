@@ -37,26 +37,68 @@ const scoreValue = x => {
   if (typeof x === 'string' && /^\d{1,3}$/.test(x)) x = Number(x);
   return Number.isInteger(x) && x >= 0 && x <= 999 ? x : null;
 };
+const matchGoals = m => Array.isArray(m?.goals) ? m.goals : [];
+const goalCounts = m => {
+  const count={A:0,B:0};
+  for(const g of matchGoals(m))if(g?.team==='A'||g?.team==='B')count[g.team]++;
+  return count;
+};
+const storedScore = m => ({A:scoreValue(m?.score?.A),B:scoreValue(m?.score?.B)});
+// Per le partite della v2.1 preserviamo i risultati manuali discordanti dai gol.
+// Un risultato già completo e coerente può passare alla modalità automatica.
+const usesAutoScore = m => {
+  if(m?.scoreMode==='auto')return true;
+  if(m?.scoreMode==='manual')return false;
+  const old=storedScore(m), goals=goalCounts(m);
+  if(old.A===null && old.B===null)return true;
+  return old.A===goals.A && old.B===goals.B;
+};
+function resultValues(m) {
+  const old=storedScore(m);
+  if(!usesAutoScore(m))return old;
+  const counts=goalCounts(m);
+  // Non attribuire 0-0 a partite storiche di risultato sconosciuto.
+  if(!matchGoals(m).length && m?.scoreMode!=='auto' && old.A===null && old.B===null)return old;
+  return counts;
+}
 const scoreText = m => {
-  const a=scoreValue(m?.score?.A), b=scoreValue(m?.score?.B);
+  const {A:a,B:b}=resultValues(m);
   return a===null && b===null ? '' : (a ?? '–') + ' – ' + (b ?? '–');
 };
-const matchGoals = m => Array.isArray(m?.goals) ? m.goals : [];
+function applyAutoScore(m) {m.scoreMode='auto';m.score=goalCounts(m);}
 const teamLabel = (m,t) => m?.teams?.[t]?.name || 'Squadra '+t;
 const minuteText = x => String(x ?? '').replace(/[’'′\s]/g,'').slice(0,12);
 const validMinute = x => /^(?:\d{0,3}|\d{1,3}\+\d{0,3})$/.test(x);
 function setScore(t,value) {
-  if(readOnly || !cur || !['A','B'].includes(t))return;
+  if(readOnly || !cur || usesAutoScore(cur) || !['A','B'].includes(t))return;
   const n=scoreValue(value);
   if(value!=='' && value!==null && n===null)return;
   if(scoreValue(cur.score?.[t])===n)return;
-  cur.score={A:scoreValue(cur.score?.A),B:scoreValue(cur.score?.B),[t]:n};
+  cur.scoreMode='manual';
+  cur.score={...storedScore(cur),[t]:n};
   touch();
+}
+function chooseScoreMode(auto) {
+  if(readOnly || !cur)return false;
+  const current=resultValues(cur);
+  if(auto){
+    const counted=goalCounts(cur);
+    if((current.A!==null||current.B!==null) && (current.A!==counted.A||current.B!==counted.B) &&
+       !confirm('Il risultato diventerà '+counted.A+' – '+counted.B+' in base ai gol registrati. Continuare?'))return false;
+    applyAutoScore(cur);
+  }else{
+    cur.scoreMode='manual';cur.score=current;
+  }
+  touch();return true;
 }
 function addGoal(t) {
   if(readOnly || !cur || !['A','B'].includes(t))return null;
+  if(goalCounts(cur)[t]>=999){toast('Limite dei gol raggiunto.');return null;}
+  const auto=usesAutoScore(cur);
   const goal={id:uid('g'),team:t,scorer:'',minute:''};
   cur.goals=[...matchGoals(cur),goal];
+  if(auto)applyAutoScore(cur);
+  else cur.scoreMode='manual';
   touch();return goal;
 }
 function changeGoal(id,field,value) {
@@ -75,7 +117,11 @@ function removeGoal(id) {
   if(readOnly || !cur)return false;
   const list=matchGoals(cur);
   if(!list.some(g=>g.id===id))return false;
-  cur.goals=list.filter(g=>g.id!==id);touch();return true;
+  const auto=usesAutoScore(cur);
+  cur.goals=list.filter(g=>g.id!==id);
+  if(auto)applyAutoScore(cur);
+  else cur.scoreMode='manual';
+  touch();return true;
 }
 function renderScoreNames() {
   if(!$('match-score') || !cur)return;
@@ -108,15 +154,35 @@ function renderGoalLists() {
   }
   applyMode();
 }
+function renderScoreControls() {
+  if(!$('match-score') || !cur)return;
+  const score=resultValues(cur),auto=usesAutoScore(cur);
+  for(const t of ['A','B']){
+    $('score-'+t).value=score[t] ?? '';
+    $('score-'+t).disabled=readOnly || auto;
+  }
+  if($('score-auto')){
+    $('score-auto').checked=auto;
+    $('score-auto').disabled=readOnly;
+    $('score-mode-hint').textContent=auto
+      ? 'Il risultato si aggiorna aggiungendo o eliminando un gol.'
+      : 'Risultato manuale: i gol registrati non modificano il punteggio.';
+  }
+}
 function renderScore() {
   if(!$('match-score') || !cur)return;
-  for(const t of ['A','B']) $('score-'+t).value=scoreValue(cur.score?.[t]) ?? '';
   renderScoreNames();renderGoalOptions();renderGoalLists();
+  renderScoreControls();
 }
 // Compatibile con una PWA eventualmente ancora in aggiornamento.
+if($('score-auto'))$('score-auto').onchange=e=>{
+  if(readOnly || !cur)return;
+  chooseScoreMode(e.target.checked);
+  renderScoreControls();applyMode();
+};
 if($('match-score')) for(const t of ['A','B']){
   $('score-'+t).oninput=e=>{
-    if(readOnly || !cur)return;
+    if(readOnly || !cur || usesAutoScore(cur)){renderScoreControls();return;}
     const value=e.target.value;
     if(value!=='' && scoreValue(value)===null){e.target.value=scoreValue(cur.score?.[t]) ?? '';return;}
     setScore(t,value);
@@ -124,7 +190,7 @@ if($('match-score')) for(const t of ['A','B']){
   $('goal-add-'+t).onclick=()=>{
     const goal=addGoal(t);
     if(!goal)return;
-    renderGoalLists();
+    renderGoalLists();renderScoreControls();
     $('goals-'+t).querySelector('li[data-goal="'+goal.id+'"] .goal-scorer')?.focus();
   };
   $('goals-'+t).addEventListener('input',e=>{
@@ -138,7 +204,7 @@ if($('match-score')) for(const t of ['A','B']){
   $('goals-'+t).addEventListener('click',e=>{
     if(readOnly || !cur)return;
     const btn=e.target.closest('[data-goal-del]');
-    if(btn && confirm('Eliminare questo gol?') && removeGoal(btn.dataset.goalDel))renderGoalLists();
+    if(btn && confirm('Eliminare questo gol?') && removeGoal(btn.dataset.goalDel)){renderGoalLists();renderScoreControls();}
   });
 }
 
@@ -406,7 +472,7 @@ $('btn-archive-json').onclick = () => void exportArchive();
 $('btn-archive-xlsx').onclick = () => {
   if (!S.matches.length) return toast('Nessuna partita da esportare');
   if (typeof XLSX === 'undefined') return toast('Libreria Excel non caricata');
-  const matches = S.matches.map(m => ({Partita:m.title,Data:m.date,Competizione:m.competition || '',Squadra_A:m.teams.A.name,Squadra_B:m.teams.B.name,Gol_A:scoreValue(m.score?.A) ?? '',Gol_B:scoreValue(m.score?.B) ?? '',Risultato:scoreText(m),Giocatori:m.teams.A.players.length+m.teams.B.players.length}));
+  const matches = S.matches.map(m => ({Partita:m.title,Data:m.date,Competizione:m.competition || '',Squadra_A:m.teams.A.name,Squadra_B:m.teams.B.name,Gol_A:resultValues(m).A ?? '',Gol_B:resultValues(m).B ?? '',Risultato:scoreText(m),Giocatori:m.teams.A.players.length+m.teams.B.players.length}));
   const players = S.matches.flatMap(m => ['A','B'].flatMap(t => m.teams[t].players.map(p => ({Partita:m.title,Data:m.date,Competizione:m.competition || '',Squadra:m.teams[t].name,Modulo:m.teams[t].formation || '',Numero:p.number,Nome:p.name,Note:p.note,Preferito:p.favorite ? 'Sì' : 'No',Posizione_X:p.pos?.x ?? '',Posizione_Y:p.pos?.y ?? ''}))));
   const goals = S.matches.flatMap(m => matchGoals(m).map(g=>({Partita:m.title,Data:m.date,Competizione:m.competition || '',Squadra:teamLabel(m,g.team),Marcatore:g.scorer,Minuto:g.minute})));
   const wb=XLSX.utils.book_new();

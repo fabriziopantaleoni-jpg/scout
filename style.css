@@ -146,7 +146,17 @@ main {
   pointer-events: none;
 }
 #tokens .token.dragging { opacity: .85; }
-.pitch-actions { display: flex; gap: 8px; margin-top: 8px; }
+.pitch-actions { margin-top: 8px; }
+.pitch-caption {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px;
+  padding: 6px 10px; margin-bottom: 8px; font-weight: 600;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+}
+.pitch-caption .chip { min-height: 32px; font-size: 14px; }
+#tokens .token.token circle.halo { display: none; fill: none; stroke: #fff; stroke-width: 5; stroke-dasharray: 10 7; }
+#tokens .token.sel circle.halo { display: block; }
+.player-list li { scroll-margin-top: 110px; }
+.player-list li.sel { outline: 2px solid var(--accent); }
 
 /* Giocatori */
 .player-list li {

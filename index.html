@@ -54,6 +54,7 @@
       <input type="text" id="team-name" placeholder="Nome squadra" autocomplete="off">
 
       <div class="pitch-wrap">
+        <div class="pitch-caption"><span id="cap-text"></span><button class="chip" id="cap-go" hidden>Vai alla lista ↓</button></div>
         <svg id="pitch" viewBox="0 0 680 1050" preserveAspectRatio="xMidYMid meet" aria-label="Campo da calcio">
           <rect width="680" height="1050" fill="#2f6b3f"/>
           <g class="stripes" fill="#2a6238">
@@ -73,8 +74,7 @@
           <g id="tokens"></g>
         </svg>
         <div class="pitch-actions">
-          <button class="btn small" id="btn-auto-layout">Schiera 4-4-2</button>
-          <button class="btn small" id="btn-reset-pos">Azzera posizioni</button>
+          <select id="formation" aria-label="Modulo"></select>
         </div>
       </div>
 

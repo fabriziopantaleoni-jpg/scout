@@ -75,12 +75,12 @@ function renderTeam() {
     b.textContent = cur.teams[b.dataset.team].name || 'Squadra ' + b.dataset.team;
   });
   $('team-name').value = T().name;
-  $('player-list').innerHTML = T().players.map(p => `<li data-id="${p.id}">
+  $('player-list').innerHTML = T().players.map(p => `<li data-id="${p.id}"${p.id === sel ? ' class="sel"' : ''}>
     <input class="p-num" inputmode="numeric" value="${esc(p.number)}" placeholder="N°" aria-label="Numero">
     <input class="p-name" value="${esc(p.name)}" placeholder="Nome" autocapitalize="words" autocomplete="off" aria-label="Nome">
     <button class="star${p.favorite ? ' on' : ''}" aria-label="Preferito">★</button>
     <input class="p-note" value="${esc(p.note)}" placeholder="Note rapide" autocomplete="off" aria-label="Note"></li>`).join('');
-  renderTokens();
+  renderTokens(); updateFormationLabel(); updateCaption();
 }
 const pl = $('player-list');
 pl.addEventListener('input', e => {
@@ -89,46 +89,82 @@ pl.addEventListener('input', e => {
   if (c.contains('p-num')) { const v = e.target.value.trim(); p.number = /^\d+$/.test(v) ? +v : v; renderTokens(); }
   else if (c.contains('p-name')) p.name = e.target.value;
   else if (c.contains('p-note')) p.note = e.target.value;
-  touch();
+  touch(); updateCaption();
 });
 pl.addEventListener('click', e => {
   const b = e.target.closest('.star'); if (!b) return;
   const p = T().players.find(x => x.id === b.closest('li').dataset.id);
-  p.favorite = !p.favorite; b.classList.toggle('on', p.favorite); renderTokens(); touch();
+  p.favorite = !p.favorite; b.classList.toggle('on', p.favorite); renderTokens(); touch(); updateCaption();
 });
+pl.addEventListener('focusin', e => { const li = e.target.closest('li'); if (li && li.dataset.id !== sel) selectPlayer(li.dataset.id); });
 $('btn-add-player').onclick = () => {
   T().players.push({ id: uid('p'), number: '', name: '', note: '', favorite: false, pos: null });
   renderTeam(); touch(); const n = pl.querySelectorAll('.p-num'); n[n.length - 1].focus();
 };
 
 /* ---------- Campo e gettoni ---------- */
-const L442 = [[.5, .92], [.15, .75], [.38, .78], [.62, .78], [.85, .75], [.15, .5], [.38, .54], [.62, .54], [.85, .5], [.38, .26], [.62, .26]];
-function defPos(i) {
-  if (i < 11) return { x: L442[i][0], y: L442[i][1] };
-  const j = i - 11; return { x: .08 + .16 * (j % 6), y: .05 + .06 * Math.floor(j / 6) }; // riserve in alto
+const FORMATIONS = ['4-4-2', '4-3-3', '4-3-1-2', '4-3-2-1', '4-2-3-1', '3-5-2', '3-4-3', '3-4-2-1', '3-4-1-2'];
+const lineX = k => {
+  if (k === 1) return [.5]; if (k === 2) return [.33, .67];
+  const w = [0, 0, 0, .3, .38, .4, .42][k] ?? .42;
+  return Array.from({ length: k }, (_, j) => +(.5 - w + 2 * w * j / (k - 1)).toFixed(3));
+};
+function formationPos(f) { // ordine lista: portiere, poi dalla difesa all'attacco
+  const lines = f.split('-').map(Number), n = lines.length, out = [{ x: .5, y: .92 }];
+  lines.forEach((k, i) => lineX(k).forEach(x => out.push({ x, y: +(.76 - i * .52 / (n - 1)).toFixed(3) })));
+  return out;
 }
+const benchPos = j => ({ x: .08 + .16 * (j % 6), y: .05 + .06 * Math.floor(j / 6) }); // riserve in alto
+const defPos = i => i < 11 ? formationPos(T().formation || '4-4-2')[i] : benchPos(i - 11);
+let sel = null;
+
+$('formation').innerHTML = '<option value=""></option>' + FORMATIONS.map(f => `<option value="${f}">${f}</option>`).join('');
+const updateFormationLabel = () => { $('formation').options[0].textContent = 'Modulo: ' + (T().formation || 'scegli…'); $('formation').value = ''; };
+function layout(f) {
+  T().formation = f; const fp = formationPos(f);
+  T().players.forEach((p, i) => p.pos = i < 11 ? fp[i] : benchPos(i - 11));
+  renderTokens(); updateFormationLabel(); touch();
+}
+$('formation').onchange = e => { if (e.target.value) layout(e.target.value); else updateFormationLabel(); };
+
 function renderTokens() {
   T().players.forEach((p, i) => { if (!p.pos) p.pos = defPos(i); });
-  $('tokens').innerHTML = T().players.map(p => `<g class="token team-${team}${p.favorite ? ' fav' : ''}" data-id="${p.id}" transform="translate(${p.pos.x * W},${p.pos.y * H})"><circle r="34"/><text>${esc(p.number === '' ? '·' : p.number)}</text></g>`).join('');
+  $('tokens').innerHTML = T().players.map(p => `<g class="token team-${team}${p.favorite ? ' fav' : ''}${p.id === sel ? ' sel' : ''}" data-id="${p.id}" transform="translate(${p.pos.x * W},${p.pos.y * H})"><circle class="halo" r="46"/><circle r="34"/><text>${esc(p.number === '' ? '·' : p.number)}</text></g>`).join('');
 }
-const layout = () => { T().players.forEach((p, i) => p.pos = defPos(i)); renderTokens(); touch(); };
-$('btn-auto-layout').onclick = layout; $('btn-reset-pos').onclick = layout;
+function updateCaption() {
+  const p = T().players.find(x => x.id === sel);
+  $('cap-text').textContent = p ? `${p.number === '' ? '–' : p.number} · ${p.name || 'Senza nome'}${p.favorite ? ' ★' : ''}` : 'Tocca un gettone per vedere il giocatore';
+  $('cap-go').hidden = !p;
+}
+function selectPlayer(id) {
+  sel = id;
+  document.querySelectorAll('#tokens .token').forEach(g => g.classList.toggle('sel', g.dataset.id === id));
+  document.querySelectorAll('#player-list li').forEach(li => li.classList.toggle('sel', li.dataset.id === id));
+  updateCaption();
+}
+$('cap-go').onclick = () => {
+  const li = document.querySelector(`#player-list li[data-id="${sel}"]`);
+  if (li) li.scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
 
 const pitch = $('pitch'); let drag = null;
 function svgPt(e) { const pt = pitch.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(pitch.getScreenCTM().inverse()); }
 pitch.addEventListener('pointerdown', e => {
   const g = e.target.closest('.token'); if (!g) return;
-  drag = { g, id: g.dataset.id }; g.classList.add('dragging');
+  drag = { g, id: g.dataset.id, sx: e.clientX, sy: e.clientY, moved: false };
   g.parentNode.appendChild(g); pitch.setPointerCapture(e.pointerId); e.preventDefault();
 });
 pitch.addEventListener('pointermove', e => {
-  if (!drag) return; const p = svgPt(e);
+  if (!drag) return;
+  if (!drag.moved) { if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) return; drag.moved = true; drag.g.classList.add('dragging'); }
+  const p = svgPt(e);
   drag.x = Math.min(W - 34, Math.max(34, p.x)); drag.y = Math.min(H - 34, Math.max(34, p.y));
   drag.g.setAttribute('transform', `translate(${drag.x},${drag.y})`);
 });
 const endDrag = () => {
   if (!drag) return; drag.g.classList.remove('dragging');
-  if (drag.x != null) { T().players.find(p => p.id === drag.id).pos = { x: +(drag.x / W).toFixed(4), y: +(drag.y / H).toFixed(4) }; touch(); }
+  if (drag.moved) { T().players.find(p => p.id === drag.id).pos = { x: +(drag.x / W).toFixed(4), y: +(drag.y / H).toFixed(4) }; touch(); }
+  else selectPlayer(drag.id); // tocco semplice: collega il gettone alla riga della lista
   drag = null;
 };
 pitch.addEventListener('pointerup', endDrag); pitch.addEventListener('pointercancel', endDrag);

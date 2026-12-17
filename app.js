@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const uid = p => p + '_' + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3);
+const uid = p => p + '_' + (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36));
 const debounce = (f, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => f(...a), ms); }; };
 const W = 680, H = 1050;
 
@@ -9,38 +9,23 @@ let S = { schemaVersion: 1, settings: { provider: 'none', apiKey: '', model: '' 
 let cur = null, team = 'A', favFilter = 'all', draft = null;
 const T = () => cur.teams[team];
 
-/* ---------- Storage (IndexedDB, fallback localStorage) ---------- */
-const idb = () => new Promise((res, rej) => {
-  const r = indexedDB.open('scout', 1);
-  r.onupgradeneeded = () => r.result.createObjectStore('kv');
-  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-});
-async function load() {
-  try {
-    const db = await idb();
-    const v = await new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get('data'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
-    if (v) S = Object.assign(S, v);
-  } catch (e) { const v = localStorage.getItem('scout'); if (v) S = Object.assign(S, JSON.parse(v)); }
-}
-async function save() {
-  try {
-    const db = await idb();
-    await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(S, 'data'); t.oncomplete = res; t.onerror = () => rej(t.error); });
-  } catch (e) { try { localStorage.setItem('scout', JSON.stringify(S)); } catch (_) { toast('Salvataggio non riuscito'); } }
-}
-const saveSoon = debounce(save, 400);
-const touch = () => { if (cur) cur.updatedAt = new Date().toISOString(); saveSoon(); badge(); };
+/* ---------- Storage: gestito da cloud-state.js ---------- */
+const saveSoon = () => { void save(); };
+const touch = () => { if (readOnly || !cur) return; cur.updatedAt = new Date().toISOString(); saveSoon(); badge(); };
 
 let tt;
 function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 2600); }
 
 /* ---------- Navigazione ---------- */
-const titles = { matches: 'Partite', match: 'Partita', favorites: 'Preferiti', settings: 'Impostazioni' };
+const titles = { matches: 'Partite', match: 'Partita', favorites: 'Preferiti', settings: 'Impostazioni', admin: 'Gestione scout' };
 function show(v) {
+  if (readOnly && v === 'settings') v = 'matches';
+  if (v === 'admin' && profile?.role !== 'admin') v = 'matches';
   document.querySelectorAll('.view').forEach(e => e.classList.toggle('active', e.id === 'view-' + v));
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === (v === 'match' ? 'matches' : v)));
   $('screen-title').textContent = titles[v]; $('btn-back').hidden = v !== 'match';
-  if (v === 'matches') renderMatches(); if (v === 'favorites') renderFavs(); if (v === 'settings') renderSettings();
+  if (v === 'matches') renderMatches(); if (v === 'favorites') renderFavs(); if (v === 'settings') renderSettings(); if (v === 'admin') void renderAdmin();
+  applyMode();
   scrollTo(0, 0);
 }
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => show(t.dataset.view));
@@ -49,24 +34,25 @@ $('btn-back').onclick = () => show('matches');
 /* ---------- Partite ---------- */
 function renderMatches() {
   const l = [...S.matches].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  $('match-list').innerHTML = l.map(m => `<li data-id="${m.id}"><div><div class="title">${esc(m.title)}</div><div class="meta">${esc(m.date)} · ${m.teams.A.players.length + m.teams.B.players.length} giocatori</div></div><button class="chip" data-del="${m.id}">Elimina</button></li>`).join('');
+  $('match-list').innerHTML = l.map(m => `<li data-id="${esc(m.id)}"><div><div class="title">${esc(m.title)}</div><div class="meta">${esc(m.date)} · ${m.teams.A.players.length + m.teams.B.players.length} giocatori</div></div>${readOnly ? '' : `<button class="chip" data-del="${esc(m.id)}">Elimina</button>`}</li>`).join('');
   $('matches-empty').hidden = l.length > 0; badge();
 }
 $('match-list').onclick = e => {
   const d = e.target.closest('[data-del]');
-  if (d) { if (confirm('Eliminare la partita?')) { S.matches = S.matches.filter(m => m.id !== d.dataset.del); save(); renderMatches(); } return; }
+  if (d) { if (readOnly) return; if (confirm('Eliminare la partita?')) { S.matches = S.matches.filter(m => m.id !== d.dataset.del); save(); renderMatches(); } return; }
   const li = e.target.closest('li'); if (li) openMatch(li.dataset.id);
 };
 function openMatch(id) {
-  cur = S.matches.find(m => m.id === id); team = 'A';
+  cur = S.matches.find(m => m.id === id); if (!cur) return; team = 'A'; sel = null;
   $('match-title').value = cur.title; $('match-date').value = cur.date; $('match-competition').value = cur.competition || '';
+  $('match-photo-details').hidden=!cur.sheetPhoto; $('match-photo-details').open=false; if (cur.sheetPhoto) $('match-photo').src=cur.sheetPhoto; else $('match-photo').removeAttribute('src');
   renderTeam(); show('match');
 }
-$('match-title').oninput = e => { cur.title = e.target.value; touch(); };
-$('match-date').oninput = e => { cur.date = e.target.value; touch(); };
-$('match-competition').oninput = e => { cur.competition = e.target.value; touch(); };
+$('match-title').oninput = e => { if (readOnly) return; cur.title = e.target.value; touch(); };
+$('match-date').oninput = e => { if (readOnly) return; cur.date = e.target.value; touch(); };
+$('match-competition').oninput = e => { if (readOnly) return; cur.competition = e.target.value; touch(); };
 document.querySelectorAll('.team-switch button').forEach(b => b.onclick = () => { team = b.dataset.team; renderTeam(); });
-$('team-name').oninput = e => { T().name = e.target.value; $('tab-team-' + team).textContent = e.target.value || 'Squadra ' + team; touch(); };
+$('team-name').oninput = e => { if (readOnly) return; T().name = e.target.value; $('tab-team-' + team).textContent = e.target.value || 'Squadra ' + team; touch(); };
 
 /* ---------- Giocatori ---------- */
 function renderTeam() {
@@ -80,10 +66,11 @@ function renderTeam() {
     <input class="p-name" value="${esc(p.name)}" placeholder="Nome" autocapitalize="words" autocomplete="off" aria-label="Nome">
     <button class="star${p.favorite ? ' on' : ''}" aria-label="Preferito">★</button>
     <input class="p-note" value="${esc(p.note)}" placeholder="Note rapide" autocomplete="off" aria-label="Note"></li>`).join('');
-  renderTokens(); updateFormationLabel(); updateCaption();
+  renderTokens(); updateFormationLabel(); updateCaption(); applyMode();
 }
 const pl = $('player-list');
 pl.addEventListener('input', e => {
+  if (readOnly) return;
   const li = e.target.closest('li'); if (!li) return;
   const p = T().players.find(x => x.id === li.dataset.id), c = e.target.classList;
   if (c.contains('p-num')) { const v = e.target.value.trim(); p.number = /^\d+$/.test(v) ? +v : v; renderTokens(); }
@@ -92,12 +79,14 @@ pl.addEventListener('input', e => {
   touch(); updateCaption();
 });
 pl.addEventListener('click', e => {
+  if (readOnly) return;
   const b = e.target.closest('.star'); if (!b) return;
   const p = T().players.find(x => x.id === b.closest('li').dataset.id);
   p.favorite = !p.favorite; b.classList.toggle('on', p.favorite); renderTokens(); touch(); updateCaption();
 });
 pl.addEventListener('focusin', e => { const li = e.target.closest('li'); if (li && li.dataset.id !== sel) selectPlayer(li.dataset.id); });
 $('btn-add-player').onclick = () => {
+  if (readOnly) return;
   T().players.push({ id: uid('p'), number: '', name: '', note: '', favorite: false, pos: null });
   renderTeam(); touch(); const n = pl.querySelectorAll('.p-num'); n[n.length - 1].focus();
 };
@@ -121,6 +110,7 @@ let sel = null;
 $('formation').innerHTML = '<option value=""></option>' + FORMATIONS.map(f => `<option value="${f}">${f}</option>`).join('');
 const updateFormationLabel = () => { $('formation').options[0].textContent = 'Modulo: ' + (T().formation || 'scegli…'); $('formation').value = ''; };
 function layout(f) {
+  if (readOnly) return;
   T().formation = f; const fp = formationPos(f);
   T().players.forEach((p, i) => p.pos = i < 11 ? fp[i] : benchPos(i - 11));
   renderTokens(); updateFormationLabel(); touch();
@@ -128,8 +118,7 @@ function layout(f) {
 $('formation').onchange = e => { if (e.target.value) layout(e.target.value); else updateFormationLabel(); };
 
 function renderTokens() {
-  T().players.forEach((p, i) => { if (!p.pos) p.pos = defPos(i); });
-  $('tokens').innerHTML = T().players.map(p => `<g class="token team-${team}${p.favorite ? ' fav' : ''}${p.id === sel ? ' sel' : ''}" data-id="${p.id}" transform="translate(${p.pos.x * W},${p.pos.y * H})"><circle class="halo" r="46"/><circle r="34"/><text>${esc(p.number === '' ? '·' : p.number)}</text></g>`).join('');
+  $('tokens').innerHTML = T().players.map((p,i) => { const pos = p.pos || defPos(i); return `<g class="token team-${team}${p.favorite ? ' fav' : ''}${p.id === sel ? ' sel' : ''}" data-id="${p.id}" transform="translate(${pos.x * W},${pos.y * H})"><circle class="halo" r="46"/><circle r="34"/><text>${esc(p.number === '' ? '·' : p.number)}</text></g>`; }).join('');
 }
 function updateCaption() {
   const p = T().players.find(x => x.id === sel);
@@ -151,11 +140,12 @@ const pitch = $('pitch'); let drag = null;
 function svgPt(e) { const pt = pitch.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(pitch.getScreenCTM().inverse()); }
 pitch.addEventListener('pointerdown', e => {
   const g = e.target.closest('.token'); if (!g) return;
+  if (readOnly) { selectPlayer(g.dataset.id); return; }
   drag = { g, id: g.dataset.id, sx: e.clientX, sy: e.clientY, moved: false };
   g.parentNode.appendChild(g); pitch.setPointerCapture(e.pointerId); e.preventDefault();
 });
 pitch.addEventListener('pointermove', e => {
-  if (!drag) return;
+  if (!drag || readOnly) return;
   if (!drag.moved) { if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) return; drag.moved = true; drag.g.classList.add('dragging'); }
   const p = svgPt(e);
   drag.x = Math.min(W - 34, Math.max(34, p.x)); drag.y = Math.min(H - 34, Math.max(34, p.y));
@@ -163,7 +153,7 @@ pitch.addEventListener('pointermove', e => {
 });
 const endDrag = () => {
   if (!drag) return; drag.g.classList.remove('dragging');
-  if (drag.moved) { T().players.find(p => p.id === drag.id).pos = { x: +(drag.x / W).toFixed(4), y: +(drag.y / H).toFixed(4) }; touch(); }
+  if (drag.moved && !readOnly) { T().players.find(p => p.id === drag.id).pos = { x: +(drag.x / W).toFixed(4), y: +(drag.y / H).toFixed(4) }; touch(); }
   else selectPlayer(drag.id); // tocco semplice: collega il gettone alla riga della lista
   drag = null;
 };
@@ -179,13 +169,13 @@ function renderFavs() {
   $('fav-filters').innerHTML = [['all', 'Tutti'], ...ms.map(m => [m.id, m.title])].map(([k, t]) => `<button class="chip${favFilter === k ? ' on' : ''}" data-k="${k}">${esc(t)}</button>`).join('');
   const l = all.filter(f => (favFilter === 'all' || f.m.id === favFilter) && (!q || [f.p.name, f.p.note, f.m.teams[f.t].name, f.m.title].join(' ').toLowerCase().includes(q)));
   $('fav-list').innerHTML = l.map(f => `<li data-m="${f.m.id}" data-t="${f.t}" data-p="${f.p.id}"><div class="f-head"><span class="f-num">${esc(f.p.number)}</span><span class="f-name">${esc(f.p.name || 'Senza nome')}</span><button class="star on" aria-label="Rimuovi dai preferiti">★</button></div><div class="f-where">${esc(f.m.teams[f.t].name || 'Squadra ' + f.t)} · ${esc(f.m.title)} (${esc(f.m.date)})</div><textarea rows="2" placeholder="Note">${esc(f.p.note)}</textarea></li>`).join('');
-  $('fav-empty').hidden = l.length > 0; badge();
+  $('fav-empty').hidden = l.length > 0; badge(); applyMode();
 }
 const favP = li => S.matches.find(m => m.id === li.dataset.m).teams[li.dataset.t].players.find(p => p.id === li.dataset.p);
 $('fav-search').oninput = renderFavs;
 $('fav-filters').onclick = e => { const c = e.target.closest('.chip'); if (c) { favFilter = c.dataset.k; renderFavs(); } };
-$('fav-list').addEventListener('input', e => { if (e.target.tagName === 'TEXTAREA') { favP(e.target.closest('li')).note = e.target.value; saveSoon(); } });
-$('fav-list').addEventListener('click', e => { const b = e.target.closest('.star'); if (b) { favP(b.closest('li')).favorite = false; save(); renderFavs(); } });
+$('fav-list').addEventListener('input', e => { if (!readOnly && e.target.tagName === 'TEXTAREA') { favP(e.target.closest('li')).note = e.target.value; saveSoon(); } });
+$('fav-list').addEventListener('click', e => { const b = e.target.closest('.star'); if (b && !readOnly) { favP(b.closest('li')).favorite = false; save(); renderFavs(); } });
 
 /* ---------- Nuova partita: foto / manuale ---------- */
 function shrink(f) {
@@ -200,10 +190,10 @@ function shrink(f) {
   });
 }
 $('photo-input').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const f = e.target.files[0]; e.target.value = ''; if (!f || readOnly) return;
   try { draft = { photo: await shrink(f) }; openSheet(); } catch (_) { toast('Foto non leggibile'); }
 };
-$('btn-manual-match').onclick = () => { draft = { photo: null }; openSheet(); };
+$('btn-manual-match').onclick = () => { if (readOnly) return; draft = { photo: null }; openSheet(); };
 function openSheet() {
   const im = $('sheet-photo'); im.hidden = !draft.photo; if (draft.photo) im.src = draft.photo;
   const ph = 'Un giocatore per riga, es. 10 Rossi Marco';
@@ -220,6 +210,7 @@ const parse = t => t.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
 const mk = a => a.map(x => ({ id: uid('p'), number: x.number ?? '', name: x.name || '', note: '', favorite: false, pos: null }));
 $('sheet-cancel').onclick = () => { $('sheet').hidden = true; draft = null; };
 $('sheet-ok').onclick = () => {
+  if (readOnly || !draft) return;
   const nA = $('d-nameA').value.trim(), nB = $('d-nameB').value.trim(), now = new Date().toISOString();
   const m = {
     id: uid('m'), title: nA && nB ? `${nA} - ${nB}` : 'Nuova partita', date: now.slice(0, 10), competition: '',
@@ -233,6 +224,8 @@ $('sheet-ok').onclick = () => {
 async function extract() {
   const { provider, apiKey, model } = S.settings;
   if (!apiKey) return toast('Inserisci la API Key nelle impostazioni');
+  if (!model) return toast('Inserisci il nome esatto del modello AI nelle impostazioni');
+  const requestDraft = draft;
   const btn = $('d-ai'); btn.disabled = true; btn.textContent = 'Lettura in corso…';
   const prompt = 'Questa è la distinta di una partita di calcio. Estrai i giocatori delle due squadre (A = prima squadra / sinistra, B = seconda). Includi titolari e riserve. Rispondi SOLO con JSON: {"A":{"name":"","players":[{"number":0,"name":""}]},"B":{"name":"","players":[{"number":0,"name":""}]}}. Usa null se il numero non è leggibile.';
   try {
@@ -241,18 +234,19 @@ async function extract() {
       r = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-        body: JSON.stringify({ model: model || 'claude-sonnet-5-5', max_tokens: 2000, messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: draft.photo.split(',')[1] } }, { type: 'text', text: prompt }] }] })
+        body: JSON.stringify({ model: model, max_tokens: 2000, messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: draft.photo.split(',')[1] } }, { type: 'text', text: prompt }] }] })
       });
       j = await r.json(); if (!r.ok) throw new Error(j.error?.message || r.status);
       txt = j.content.map(c => c.text || '').join('');
     } else {
       r = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + apiKey },
-        body: JSON.stringify({ model: model || 'gpt-4o', messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: draft.photo } }] }] })
+        body: JSON.stringify({ model: model, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: draft.photo } }] }] })
       });
       j = await r.json(); if (!r.ok) throw new Error(j.error?.message || r.status);
       txt = j.choices[0].message.content;
     }
+    if (draft !== requestDraft || $('sheet').hidden) return;
     const d = JSON.parse(txt.match(/\{[\s\S]*\}/)[0]);
     ['A', 'B'].forEach(t => {
       $('d-name' + t).value = d[t]?.name || '';
@@ -290,32 +284,30 @@ $('btn-fav-xlsx').onclick = () => {
 function renderSettings() {
   $('set-provider').value = S.settings.provider; $('set-apikey').value = S.settings.apiKey; $('set-model').value = S.settings.model;
   $('backup-info').textContent = S.lastBackup ? 'Ultimo backup: ' + new Date(S.lastBackup).toLocaleString('it-IT') : 'Nessun backup ancora eseguito.';
+  $('account-info').textContent = profile ? profile.email + (profile.role === 'admin' ? ' · Amministratore e scout' : ' · Scout') : '';
 }
 ['provider', 'apikey', 'model'].forEach(k => $('set-' + k).onchange = e => {
-  S.settings[k === 'apikey' ? 'apiKey' : k] = e.target.value.trim(); save();
+  if (readOnly) return;
+  S.settings[k === 'apikey' ? 'apiKey' : k] = e.target.value.trim(); void save();
 });
-$('btn-export').onclick = () => {
-  const data = { schemaVersion: 1, exportedAt: new Date().toISOString(), settings: { ...S.settings, apiKey: '' }, matches: S.matches };
-  saveBlob(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }), 'bestfoot-backup-' + data.exportedAt.slice(0, 10) + '.json');
-  S.lastBackup = data.exportedAt; save(); renderSettings();
+$('btn-export').onclick = () => { if (!readOnly) void exportArchive(); };
+$('btn-archive-json').onclick = () => void exportArchive();
+$('btn-archive-xlsx').onclick = () => {
+  if (!S.matches.length) return toast('Nessuna partita da esportare');
+  if (typeof XLSX === 'undefined') return toast('Libreria Excel non caricata');
+  const matches = S.matches.map(m => ({Partita:m.title,Data:m.date,Competizione:m.competition || '',Squadra_A:m.teams.A.name,Squadra_B:m.teams.B.name,Giocatori:m.teams.A.players.length+m.teams.B.players.length}));
+  const players = S.matches.flatMap(m => ['A','B'].flatMap(t => m.teams[t].players.map(p => ({Partita:m.title,Data:m.date,Competizione:m.competition || '',Squadra:m.teams[t].name,Modulo:m.teams[t].formation || '',Numero:p.number,Nome:p.name,Note:p.note,Preferito:p.favorite ? 'Sì' : 'No',Posizione_X:p.pos?.x ?? '',Posizione_Y:p.pos?.y ?? ''}))));
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(matches),'Partite');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(players),'Giocatori');
+  saveBlob(new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'bestfoot-archivio-'+new Date().toISOString().slice(0,10)+'.xlsx');
 };
 $('import-input').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  try {
-    const d = JSON.parse(await f.text());
-    if (!Array.isArray(d.matches)) throw new Error('formato non valido');
-    if (!confirm(`Importare ${d.matches.length} partite? Quelle con lo stesso ID verranno sostituite.`)) return;
-    d.matches.forEach(m => { const i = S.matches.findIndex(x => x.id === m.id); i >= 0 ? S.matches[i] = m : S.matches.push(m); });
-    await save(); toast('Backup importato'); renderMatches(); badge();
-  } catch (err) { toast('Importazione fallita: ' + err.message); }
+  const f = e.target.files[0]; e.target.value = ''; if (!f || readOnly) return;
+  try { await importMatches(JSON.parse(await f.text()), false); }
+  catch(err) { toast('Importazione fallita: ' + err.message); }
 };
 $('btn-wipe').onclick = async () => {
-  if (confirm('Cancellare TUTTE le partite? Fai prima un backup.')) { S.matches = []; cur = null; await save(); toast('Dati cancellati'); show('matches'); }
+  if (readOnly) return;
+  if (confirm('Cancellare TUTTE le partite dal tuo archivio cloud? Fai prima un backup.')) { S.matches = []; cur = null; await save(); show('matches'); }
 };
-
-/* ---------- Avvio ---------- */
-(async () => {
-  await load(); show('matches');
-  if (navigator.storage?.persist) navigator.storage.persist();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
-})();

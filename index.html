@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>BESTFOOT SCOUTING</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="theme-color" content="#04567c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -13,7 +14,29 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="locked">
+
+<section id="auth" class="auth-screen">
+  <img class="brand" src="icons/logo.png" alt="BESTFOOT SCOUTING">
+  <h1 id="auth-title">Accedi</h1>
+  <p id="auth-message" class="hint" role="status" aria-live="polite">Accesso riservato agli utenti invitati.</p>
+  <form id="login-form" hidden>
+    <label class="field">Email <input type="email" id="login-email" autocomplete="username" required></label>
+    <label class="field">Password <input type="password" id="login-password" autocomplete="current-password" required></label>
+    <button class="btn primary" type="submit">Accedi</button>
+    <button class="btn" type="button" id="btn-recover">Password dimenticata?</button>
+  </form>
+  <form id="password-form" hidden>
+    <label class="field">Nuova password (almeno 12 caratteri) <input type="password" id="new-password" autocomplete="new-password" minlength="12" required></label>
+    <label class="field">Conferma password <input type="password" id="confirm-password" autocomplete="new-password" minlength="12" required></label>
+    <button class="btn primary" type="submit">Imposta password</button>
+    <button class="btn" id="btn-password-cancel" type="button">Torna all'accesso</button>
+  </form>
+  <button class="btn primary" id="btn-verify" hidden>Conferma e continua</button>
+  <button class="btn" id="btn-auth-retry" hidden>Riprova</button>
+  <button class="btn" id="btn-auth-exit" hidden>Torna all'accesso</button>
+  <p class="hint" id="auth-help">Non hai un account? Richiedi un invito all'amministratore.</p>
+</section>
 
 <header class="topbar">
   <h1 id="screen-title">Partite</h1>
@@ -21,6 +44,17 @@
 </header>
 
 <main id="app">
+  <div class="cloud-bar">
+    <div><strong id="archive-label">Il mio archivio</strong><small id="archive-email"></small></div>
+    <button class="chip" id="btn-own" hidden>Il mio archivio</button>
+  </div>
+  <div class="sync-bar" role="status"><span id="sync-status">Connessione…</span><button class="chip" id="btn-sync">Aggiorna</button></div>
+  <div id="sync-problem" class="sync-problem" hidden>
+    <p id="sync-problem-text"></p>
+    <button class="btn" id="btn-pending-export">Esporta copia JSON locale</button>
+    <button class="btn" id="btn-keep-local" hidden>Mantieni le versioni locali in conflitto</button>
+    <button class="btn" id="btn-discard">Scarta modifiche locali e ricarica dal cloud</button>
+  </div>
 
   <!-- TAB PARTITE -->
   <section class="view active" id="view-matches">
@@ -31,6 +65,10 @@
     </label>
     <button class="btn" id="btn-manual-match">Nuova partita manuale</button>
     <h2 class="section-title">Archivio</h2>
+    <div class="row archive-export">
+      <button class="btn small" id="btn-archive-xlsx">Excel archivio</button>
+      <button class="btn small" id="btn-archive-json">Backup JSON</button>
+    </div>
     <ul class="match-list" id="match-list"></ul>
     <p class="empty" id="matches-empty">Nessuna partita. Scatta la foto di una distinta per iniziare.</p>
   </section>
@@ -44,6 +82,8 @@
         <input type="text" id="match-competition" placeholder="Competizione" autocomplete="off">
       </div>
     </div>
+
+    <details id="match-photo-details" hidden><summary>Visualizza distinta originale</summary><img id="match-photo" alt="Foto della distinta"></details>
 
     <div class="team-switch" role="tablist">
       <button role="tab" class="active" data-team="A" id="tab-team-A">Squadra A</button>
@@ -94,6 +134,16 @@
 
   <!-- TAB IMPOSTAZIONI -->
   <section class="view" id="view-settings">
+    <h2 class="section-title">Account</h2>
+    <p id="account-info" class="account-info"></p>
+    <button class="btn" id="btn-logout">Esci</button>
+    <section id="migration-panel" hidden>
+      <h2 class="section-title">Migrazione archivio precedente</h2>
+      <p class="hint" id="migration-info"></p>
+      <button class="btn" id="btn-legacy-export">Esporta copia dell'archivio precedente</button>
+      <button class="btn primary" id="btn-migrate">Trasferisci tutte le partite</button>
+      <button class="btn" id="btn-legacy-settings">Recupera impostazioni AI dal dispositivo</button>
+    </section>
     <h2 class="section-title">Estrazione dalla foto</h2>
     <label class="field">Servizio
       <select id="set-provider">
@@ -108,7 +158,7 @@
     <label class="field">Modello
       <input type="text" id="set-model" placeholder="es. claude-sonnet-4-5 / gpt-4o" autocapitalize="off" spellcheck="false">
     </label>
-    <p class="hint">La chiave resta solo su questo iPhone. La foto viene inviata al servizio scelto solo quando avvii l'estrazione.</p>
+    <p class="hint">La chiave resta solo in questo browser, associata al tuo account; non viene sincronizzata. La foto viene inviata al servizio scelto solo quando avvii l'estrazione.</p>
 
     <h2 class="section-title">Backup</h2>
     <button class="btn" id="btn-export">Esporta backup JSON</button>
@@ -121,6 +171,18 @@
     <button class="btn danger" id="btn-wipe">Cancella tutti i dati</button>
   </section>
 
+  <!-- TAB AMMINISTRAZIONE -->
+  <section class="view" id="view-admin">
+    <h2 class="section-title">Invita uno scout</h2>
+    <form id="invite-form">
+      <label class="field">Email <input type="email" id="invite-email" placeholder="nome@esempio.it" required></label>
+      <button class="btn primary" type="submit">Invia invito</button>
+    </form>
+    <h2 class="section-title">Utenti</h2>
+    <p id="admin-status" class="hint" role="status"></p>
+    <ul class="match-list" id="scout-list"></ul>
+    <button class="btn" id="btn-admin-refresh">Aggiorna elenco</button>
+  </section>
 </main>
 
 <!-- Foglio di conferma estrazione -->
@@ -142,9 +204,13 @@
   <button class="tab active" data-view="matches">Partite</button>
   <button class="tab" data-view="favorites">Preferiti <span class="badge" id="fav-count">0</span></button>
   <button class="tab" data-view="settings">Impostazioni</button>
+  <button class="tab" data-view="admin" id="admin-tab" hidden>Scout</button>
 </nav>
 
 <script src="xlsx.mini.min.js"></script>
+<script src="cloud-config.js"></script>
+<script src="cloud.js"></script>
 <script src="app.js"></script>
+<script src="cloud-state.js"></script>
 </body>
 </html>

@@ -467,7 +467,7 @@ $('btn-recover').onclick=async()=>{
 };
 $('password-form').onsubmit=async e=>{
   e.preventDefault();
-  const p=$('new-password').value;if(p!==$('confirm-password').value){$('auth-message').textContent='Le password non coincidono.';return;}
+  const p=$('new-password').value;if(p.length<8){$('auth-message').textContent='La password deve contenere almeno 8 caratteri.';return;}if(p!==$('confirm-password').value){$('auth-message').textContent='Le password non coincidono.';return;}
   const btn=e.target.querySelector('[type=submit]');btn.disabled=true;
   try{await BF.setPassword(p);$('new-password').value='';$('confirm-password').value='';await unlock();}
   catch(err){authUI('password',btnError(err));}

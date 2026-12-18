@@ -5,7 +5,7 @@ const uid = p => p + '_' + (crypto.randomUUID?.() || Math.random().toString(36).
 const debounce = (f, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => f(...a), ms); }; };
 const W = 680, H = 1050;
 
-let S = { schemaVersion: 1, settings: { provider: 'none', apiKey: '', model: '' }, matches: [], lastBackup: null };
+let S = { schemaVersion: 1, settings: {}, matches: [], lastBackup: null };
 let cur = null, team = 'A', favFilter = 'all', draft = null;
 const T = () => cur.teams[team];
 
@@ -222,7 +222,9 @@ $('match-list').onclick = e => {
 function openMatch(id) {
   cur = S.matches.find(m => m.id === id); if (!cur) return; team = 'A'; sel = null;
   $('match-title').value = cur.title; $('match-date').value = cur.date; $('match-competition').value = cur.competition || '';
-  $('match-photo-details').hidden=!cur.sheetPhoto; $('match-photo-details').open=false; if (cur.sheetPhoto) $('match-photo').src=cur.sheetPhoto; else $('match-photo').removeAttribute('src');
+  const docs=cur.documents?.length?cur.documents:(cur.sheetPhoto?[{name:'Distinta originale',original:cur.sheetPhoto.replace(/\s/g,'')}]:[]);
+  $('match-photo-details').hidden=!docs.length; $('match-photo-details').open=false;
+  renderDocuments($('match-docs'),docs,false);
   renderScore(); renderTeam(); show('match');
 }
 $('match-title').oninput = e => { if (readOnly) return; cur.title = e.target.value; touch(); };
@@ -355,31 +357,54 @@ $('fav-list').addEventListener('input', e => { if (!readOnly && e.target.tagName
 $('fav-list').addEventListener('click', e => { const b = e.target.closest('.star'); if (b && !readOnly) { favP(b.closest('li')).favorite = false; save(); renderFavs(); } });
 
 /* ---------- Nuova partita: foto / manuale ---------- */
-function shrink(f) {
-  return new Promise((res, rej) => {
-    const u = URL.createObjectURL(f), i = new Image();
-    i.onload = () => {
-      const k = Math.min(1, 1600 / Math.max(i.width, i.height)), c = document.createElement('canvas');
-      c.width = Math.round(i.width * k); c.height = Math.round(i.height * k);
-      c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', .8));
-    };
-    i.onerror = rej; i.src = u;
+function renderDocuments(box,docs,editable){
+  box.replaceChildren();
+  docs.forEach((d,i)=>{
+    const row=document.createElement('div');row.className='doc-row';
+    const meta=document.createElement('div');meta.className='doc-meta';
+    const info=BFDocs.split(d.original);
+    const label=document.createElement('strong');label.textContent=(i+1)+'. '+d.name;meta.append(label);
+    const sub=document.createElement('small');sub.textContent=(info.media_type==='application/pdf'?'PDF multipagina':'Immagine')+' · '+Math.ceil(info.bytes/1024)+' KB';meta.append(sub);
+    if(info.media_type!=='application/pdf'){const img=document.createElement('img');img.src=d.original;img.alt=d.name;meta.append(img);}
+    row.append(meta);
+    const controls=document.createElement('div');controls.className='doc-controls';
+    function button(text,action,disabled=false){const b=document.createElement('button');b.className='chip';b.type='button';b.textContent=text;b.disabled=disabled;b.onclick=action;controls.append(b);}
+    button('Apri',()=>{const url=URL.createObjectURL(BFDocs.blob(d));window.open(url,'_blank','noopener,noreferrer');setTimeout(()=>URL.revokeObjectURL(url),120000);});
+    button('Salva',()=>void saveBlob(BFDocs.blob(d),d.name));
+    if(editable){
+      button('↑',()=>moveDoc(i,-1),i===0||draft.working);
+      button('↓',()=>moveDoc(i,1),i===docs.length-1||draft.working);
+      button('Rimuovi',()=>{if(!draft.working){draft.documents.splice(i,1);refreshDraft();}},draft.working);
+    }
+    row.append(controls);box.append(row);
   });
 }
-$('photo-input').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f || readOnly) return;
-  try { draft = { photo: await shrink(f) }; openSheet(); } catch (_) { toast('Foto non leggibile'); }
-};
-$('btn-manual-match').onclick = () => { if (readOnly) return; draft = { photo: null }; openSheet(); };
-function openSheet() {
-  const im = $('sheet-photo'); im.hidden = !draft.photo; if (draft.photo) im.src = draft.photo;
-  const ph = 'Un giocatore per riga, es. 10 Rossi Marco';
-  const ai = S.settings.provider !== 'none' && draft.photo;
-  $('sheet-body').innerHTML = `<input id="d-nameA" placeholder="Nome Squadra A" style="margin:6px 0"><textarea id="d-A" rows="7" placeholder="${ph}" style="margin:6px 0"></textarea>
-    <input id="d-nameB" placeholder="Nome Squadra B" style="margin:6px 0"><textarea id="d-B" rows="7" placeholder="${ph}" style="margin:6px 0"></textarea>
-    ${ai ? '<button class="btn" id="d-ai">Leggi la distinta con AI</button>' : ''}`;
-  $('sheet').hidden = false; if ($('d-ai')) $('d-ai').onclick = extract;
+function moveDoc(i,delta){if(!draft||draft.working)return;const j=i+delta;if(j<0||j>=draft.documents.length)return;[draft.documents[i],draft.documents[j]]=[draft.documents[j],draft.documents[i]];refreshDraft();}
+function refreshDraft(){
+  if(!draft)return;
+  renderDocuments($('draft-docs'),draft.documents,true);
+  for(const id of ['photo-input','gallery-input','pdf-input','sheet-ok','sheet-cancel','d-nameA','d-nameB','d-A','d-B'])$(id).disabled=!!draft.working;
+  $('d-ai').disabled=!!draft.working||!draft.documents.length;
 }
+for(const id of ['photo-input','gallery-input','pdf-input'])$(id).onchange=async e=>{
+  const files=Array.from(e.target.files);e.target.value='';
+  if(!files.length||readOnly||!draft||draft.working)return;
+  const active=draft;active.working=true;refreshDraft();
+  try{const docs=await BFDocs.load(files,active.documents);if(draft===active){active.documents=docs;$('draft-status').textContent=docs.length+' allegati pronti.';}}
+  catch(err){if(draft===active)$('draft-status').textContent=err.message;}
+  finally{if(draft===active){active.working=false;refreshDraft();}}
+};
+function openSheet() {
+  if(readOnly)return;
+  draft={documents:[],working:false};
+  const ph='Un giocatore per riga, es. 10 Rossi Marco';
+  $('sheet-body').innerHTML=`<input id="d-nameA" placeholder="Nome Squadra A" style="margin:6px 0"><textarea id="d-A" rows="7" placeholder="${ph}" style="margin:6px 0"></textarea>
+    <input id="d-nameB" placeholder="Nome Squadra B" style="margin:6px 0"><textarea id="d-B" rows="7" placeholder="${ph}" style="margin:6px 0"></textarea>`;
+  $('draft-status').textContent='';$('sheet').hidden=false;refreshDraft();
+}
+$('btn-doc-match').onclick=openSheet;
+$('btn-manual-match').onclick=openSheet;
+$('d-ai').onclick=()=>void extract();
 const parse = t => t.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
   const m = l.match(/^(\d{1,3})[\s.\-:)]+(.+)$/) || l.match(/^(\d{1,3})$/);
   return m ? { number: +m[1], name: (m[2] || '').trim() } : { number: '', name: l };
@@ -387,51 +412,33 @@ const parse = t => t.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
 const mk = a => a.map(x => ({ id: uid('p'), number: x.number ?? '', name: x.name || '', note: '', favorite: false, pos: null }));
 $('sheet-cancel').onclick = () => { $('sheet').hidden = true; draft = null; };
 $('sheet-ok').onclick = () => {
-  if (readOnly || !draft) return;
+  if (readOnly || !draft || draft.working) return;
   const nA = $('d-nameA').value.trim(), nB = $('d-nameB').value.trim(), now = new Date().toISOString();
   const m = {
     id: uid('m'), title: nA && nB ? `${nA} - ${nB}` : 'Nuova partita', date: now.slice(0, 10), competition: '',
-    createdAt: now, updatedAt: now, sheetPhoto: draft.photo,
+    createdAt: now, updatedAt: now, sheetPhoto: null, documents: draft.documents,
     teams: { A: { name: nA, players: mk(parse($('d-A').value)) }, B: { name: nB, players: mk(parse($('d-B').value)) } }
   };
   S.matches.push(m); save(); $('sheet').hidden = true; draft = null; openMatch(m.id);
 };
 
 /* ---------- Estrazione Vision (Claude / OpenAI) ---------- */
-async function extract() {
-  const { provider, apiKey, model } = S.settings;
-  if (!apiKey) return toast('Inserisci la API Key nelle impostazioni');
-  if (!model) return toast('Inserisci il nome esatto del modello AI nelle impostazioni');
-  const requestDraft = draft;
-  const btn = $('d-ai'); btn.disabled = true; btn.textContent = 'Lettura in corso…';
-  const prompt = 'Questa è la distinta di una partita di calcio. Estrai i giocatori delle due squadre (A = prima squadra / sinistra, B = seconda). Includi titolari e riserve. Rispondi SOLO con JSON: {"A":{"name":"","players":[{"number":0,"name":""}]},"B":{"name":"","players":[{"number":0,"name":""}]}}. Usa null se il numero non è leggibile.';
-  try {
-    let txt, r, j;
-    if (provider === 'claude') {
-      r = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-        body: JSON.stringify({ model: model, max_tokens: 2000, messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: draft.photo.split(',')[1] } }, { type: 'text', text: prompt }] }] })
-      });
-      j = await r.json(); if (!r.ok) throw new Error(j.error?.message || r.status);
-      txt = j.content.map(c => c.text || '').join('');
-    } else {
-      r = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + apiKey },
-        body: JSON.stringify({ model: model, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: draft.photo } }] }] })
-      });
-      j = await r.json(); if (!r.ok) throw new Error(j.error?.message || r.status);
-      txt = j.choices[0].message.content;
+async function extract(){
+  if(readOnly||!draft||draft.working||!draft.documents.length)return;
+  if(['d-nameA','d-nameB','d-A','d-B'].some(id=>$(id).value.trim())&&!confirm('Sostituire i dati già digitati con la lettura AI?'))return;
+  if(!confirm('Inviare tutti gli allegati a Claude per estrarre le formazioni?'))return;
+  const active=draft;active.working=true;refreshDraft();$('draft-status').textContent='Analisi congiunta in corso…';
+  try{
+    const docs=[];for(const d of active.documents)docs.push(await BFDocs.aiBlock(d));
+    const result=await BF.vision(docs);
+    if(draft!==active||$('sheet').hidden)return;
+    for(const t of ['A','B']){
+      $('d-name'+t).value=result.lineups[t].name;
+      $('d-'+t).value=result.lineups[t].players.map(p=>`${p.number??''} ${p.name}`.trim()).join('\n');
     }
-    if (draft !== requestDraft || $('sheet').hidden) return;
-    const d = JSON.parse(txt.match(/\{[\s\S]*\}/)[0]);
-    ['A', 'B'].forEach(t => {
-      $('d-name' + t).value = d[t]?.name || '';
-      $('d-' + t).value = (d[t]?.players || []).map(p => `${p.number ?? ''} ${p.name || ''}`.trim()).join('\n');
-    });
-    toast('Controlla i dati e correggi se serve');
-  } catch (err) { toast('Errore: ' + err.message); }
-  btn.disabled = false; btn.textContent = 'Leggi la distinta con AI';
+    $('draft-status').textContent='Controlla attentamente squadre, numeri e giocatori prima di creare la partita.';
+  }catch(err){if(draft===active)$('draft-status').textContent='Analisi non riuscita: '+err.message;}
+  finally{if(draft===active){active.working=false;refreshDraft();}}
 }
 
 /* ---------- Salvataggio file ed Excel ---------- */
@@ -459,14 +466,10 @@ $('btn-fav-xlsx').onclick = () => {
 
 /* ---------- Impostazioni e backup ---------- */
 function renderSettings() {
-  $('set-provider').value = S.settings.provider; $('set-apikey').value = S.settings.apiKey; $('set-model').value = S.settings.model;
+  void renderAiOwn();
   $('backup-info').textContent = S.lastBackup ? 'Ultimo backup: ' + new Date(S.lastBackup).toLocaleString('it-IT') : 'Nessun backup ancora eseguito.';
   $('account-info').textContent = profile ? profile.email + (profile.role === 'admin' ? ' · Amministratore e scout' : ' · Scout') : '';
 }
-['provider', 'apikey', 'model'].forEach(k => $('set-' + k).onchange = e => {
-  if (readOnly) return;
-  S.settings[k === 'apikey' ? 'apiKey' : k] = e.target.value.trim(); void save();
-});
 $('btn-export').onclick = () => { if (!readOnly) void exportArchive(); };
 $('btn-archive-json').onclick = () => void exportArchive();
 $('btn-archive-xlsx').onclick = () => {

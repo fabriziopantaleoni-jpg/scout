@@ -1,6 +1,6 @@
 // Cambiare C a ogni nuova pubblicazione.
-const C='scout-v6-auto-score';
-const F=['./','index.html','style.css','cloud-config.js','cloud.js','app.js','cloud-state.js','manifest.json','icons/icon-180.png','icons/icon-192.png','icons/icon-512.png','icons/icon-512-maskable.png','icons/logo.png','xlsx.mini.min.js'];
+const C='scout-v7-multi-vision';
+const F=['./','index.html','style.css','cloud-config.js','cloud.js','app.js','documents.js','cloud-state.js','manifest.json','icons/icon-180.png','icons/icon-192.png','icons/icon-512.png','icons/icon-512-maskable.png','icons/logo.png','xlsx.mini.min.js'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('scout-')&&k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{

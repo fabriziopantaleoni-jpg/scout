@@ -59,10 +59,7 @@
   <!-- TAB PARTITE -->
   <section class="view active" id="view-matches">
     <img class="brand" src="icons/logo.png" alt="BESTFOOT SCOUTING">
-    <label class="btn primary big" for="photo-input">
-      <input type="file" id="photo-input" accept="image/*" capture="environment" hidden>
-      Nuova partita da foto distinta
-    </label>
+    <button class="btn primary big" id="btn-doc-match">Nuova partita da distinta</button>
     <button class="btn" id="btn-manual-match">Nuova partita manuale</button>
     <h2 class="section-title">Archivio</h2>
     <div class="row archive-export">
@@ -118,7 +115,7 @@
       </div>
     </section>
 
-    <details id="match-photo-details" hidden><summary>Visualizza distinta originale</summary><img id="match-photo" alt="Foto della distinta"></details>
+    <details id="match-photo-details" hidden><summary>Visualizza distinta originale</summary><div id="match-docs"></div></details>
 
     <div class="team-switch" role="tablist">
       <button role="tab" class="active" data-team="A" id="tab-team-A">Squadra A</button>
@@ -177,23 +174,10 @@
       <p class="hint" id="migration-info"></p>
       <button class="btn" id="btn-legacy-export">Esporta copia dell'archivio precedente</button>
       <button class="btn primary" id="btn-migrate">Trasferisci tutte le partite</button>
-      <button class="btn" id="btn-legacy-settings">Recupera impostazioni AI dal dispositivo</button>
     </section>
-    <h2 class="section-title">Estrazione dalla foto</h2>
-    <label class="field">Servizio
-      <select id="set-provider">
-        <option value="none">Nessuno (inserimento manuale)</option>
-        <option value="claude">Claude (Anthropic)</option>
-        <option value="openai">OpenAI</option>
-      </select>
-    </label>
-    <label class="field">API Key
-      <input type="password" id="set-apikey" placeholder="Incolla la chiave" autocomplete="off" autocapitalize="off" spellcheck="false">
-    </label>
-    <label class="field">Modello
-      <input type="text" id="set-model" placeholder="es. claude-sonnet-4-5 / gpt-4o" autocapitalize="off" spellcheck="false">
-    </label>
-    <p class="hint">La chiave resta solo in questo browser, associata al tuo account; non viene sincronizzata. La foto viene inviata al servizio scelto solo quando avvii l'estrazione.</p>
+    <h2 class="section-title">Claude Vision · 2.3</h2>
+    <p class="hint" id="ai-own-status">Lettura AI gestita da BESTFOOT.</p>
+    <button class="btn" id="btn-ai-status">Aggiorna disponibilità AI</button>
 
     <h2 class="section-title">Backup</h2>
     <button class="btn" id="btn-export">Esporta backup JSON</button>
@@ -217,14 +201,25 @@
     <p id="admin-status" class="hint" role="status"></p>
     <ul class="match-list" id="scout-list"></ul>
     <button class="btn" id="btn-admin-refresh">Aggiorna elenco</button>
+    <h2 class="section-title">Gestione Claude Vision</h2>
+    <p id="ai-admin-status" class="hint" role="status"></p>
+    <div id="ai-usage-list"></div>
   </section>
 </main>
 
 <!-- Foglio di conferma estrazione -->
 <div class="sheet" id="sheet" hidden>
   <div class="sheet-card">
-    <h3 id="sheet-title">Controlla i giocatori</h3>
-    <img id="sheet-photo" alt="Distinta">
+    <h3 id="sheet-title">Distinta e giocatori</h3>
+    <div class="doc-buttons">
+      <label class="btn">Scatta foto<input type="file" id="photo-input" accept="image/*" capture="environment" hidden></label>
+      <label class="btn">Scegli immagini<input type="file" id="gallery-input" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden></label>
+      <label class="btn">Carica PDF<input type="file" id="pdf-input" accept="application/pdf,.pdf" multiple hidden></label>
+    </div>
+    <p class="hint">Aggiungi più foto e PDF nello stesso elenco (max 10 file, 8 MB totali). Gli originali saranno conservati nella partita.</p>
+    <div id="draft-docs"></div>
+    <button class="btn primary" id="d-ai">Analizza tutte le distinte con AI</button>
+    <p class="hint" id="draft-status" role="status"></p>
     <div class="sheet-body" id="sheet-body"></div>
     <div class="row">
       <button class="btn" id="sheet-cancel">Annulla</button>
@@ -245,6 +240,7 @@
 <script src="xlsx.mini.min.js"></script>
 <script src="cloud-config.js"></script>
 <script src="cloud.js"></script>
+<script src="documents.js"></script>
 <script src="app.js"></script>
 <script src="cloud-state.js"></script>
 </body>

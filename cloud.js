@@ -20,14 +20,14 @@ const BF = (() => {
     return session;
   };
   const error = (status, data) => Object.assign(new Error(data?.msg || data?.message || data?.error_description || data?.error || ('Errore HTTP ' + status)), { status, code: data?.code || data?.error_code });
-  async function req(path, { method = 'GET', body, token, prefer } = {}) {
+  async function req(path, { method = 'GET', body, token, prefer, timeoutMs = 45000 } = {}) {
     if (!valid) throw new Error('Configura URL e chiave pubblica in cloud-config.js.');
     const headers = { apikey: key, Accept: 'application/json' };
     if (token) headers.Authorization = 'Bearer ' + token;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (prefer) headers.Prefer = prefer;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 45000);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const r = await fetch(root + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: controller.signal, cache: 'no-store' });
       const raw = await r.text();
@@ -98,9 +98,9 @@ const BF = (() => {
   async function list(owner) {
     const rows = [];
     // Carichiamo poche partite per chiamata: possono contenere fotografie.
-    for (let offset=0;;offset+=20) {
-      const page = await authed('/rest/v1/bf_matches?select=match_id,payload,revision&owner_id='+eq(owner)+'&order=match_id.asc&limit=20&offset='+offset);
-      rows.push(...page); if (page.length < 20) return rows;
+    for (let offset=0;;offset+=3) {
+      const page = await authed('/rest/v1/bf_matches?select=match_id,payload,revision&owner_id='+eq(owner)+'&order=match_id.asc&limit=3&offset='+offset);
+      rows.push(...page); if (page.length < 3) return rows;
     }
   }
   async function get(owner,id) {
@@ -113,5 +113,10 @@ const BF = (() => {
   async function users() { return authed('/rest/v1/bf_profiles?select=id,email,role,active&order=email.asc'); }
   async function setActive(id, active) { return authed('/rest/v1/rpc/bf_set_scout_active',{method:'POST',body:{p_id:id,p_active:active}}); }
   async function invite(email) { return authed('/functions/v1/bestfoot-invite',{method:'POST',body:{email}}); }
-  return {valid,redirect,account,session:()=>session,login,verify,acceptRedirect,setPassword,recover,logout,forget:()=>retain(null),me,list,get,apply,users,setActive,invite};
+  const rpc=(name,body={})=>authed('/rest/v1/rpc/'+name,{method:'POST',body});
+  const vision=documents=>authed('/functions/v1/bestfoot-vision',{method:'POST',body:{documents},timeoutMs:145000});
+  const aiStatus=()=>rpc('bf_ai_my_status');
+  const aiStats=()=>rpc('bf_ai_admin_stats');
+  const aiUpdate=(id,enabled,limit)=>rpc('bf_ai_admin_update',{p_id:id,p_enabled:enabled,p_limit:limit});
+  return {vision,aiStatus,aiStats,aiUpdate,valid,redirect,account,session:()=>session,login,verify,acceptRedirect,setPassword,recover,logout,forget:()=>retain(null),me,list,get,apply,users,setActive,invite};
 })();

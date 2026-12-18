@@ -4,7 +4,7 @@ let profile = null, readOnly = false, archiveOwner = null, ownMatches = null;
 let pending = new Map(), revisions = new Map(), known = new Map(), conflicts = new Set();
 let legacy = null, flushing = null, timer = null, problem = '', storageProblem = '', writeQueue = Promise.resolve();
 let busy = false, releaseLock = null;
-const blankSettings = () => ({provider:'none',apiKey:'',model:''});
+const blankSettings = () => ({});
 const currentView = () => document.querySelector('.view.active')?.id.slice(5) || 'matches';
 const clone = v => JSON.parse(JSON.stringify(v));
 const canonical = v => Array.isArray(v) ? '['+v.map(canonical).join(',')+']' :
@@ -15,6 +15,7 @@ const textField = x => x == null ? '' : String(x);
 function matchData(raw) {
   if (!raw || typeof raw !== 'object' || !validID(raw.id) || !raw.teams?.A || !raw.teams?.B) throw new Error('Partita con struttura o ID non valido.');
   const m = clone(raw);
+  if(m.documents!==undefined) BFDocs.validate(m.documents);
   for (const k of ['title','date','competition']) m[k] = textField(m[k]);
   if (m.sheetPhoto != null && (typeof m.sheetPhoto !== 'string' || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=\r\n]+$/i.test(m.sheetPhoto))) throw new Error('Foto distinta non valida nella partita ' + m.id);
   for (const t of ['A','B']) {
@@ -62,9 +63,7 @@ function validateMatches(data) {
     ids.add(m.id); return m;
   });
 }
-function settingsData(data) {
-  return {provider:['none','claude','openai'].includes(data?.provider)?data.provider:'none',apiKey:typeof data?.apiKey==='string'?data.apiKey:'',model:typeof data?.model==='string'?data.model:''};
-}
+function settingsData() { return {}; }
 function database(name, store) {
   return new Promise((resolve,reject) => {
     const r=indexedDB.open(name,1);
@@ -96,10 +95,30 @@ function persistJournal() {
   });
   return writeQueue;
 }
+// Rimuove le vecchie credenziali senza cancellare partite o modifiche pendenti.
+async function scrubSettings(name,store,predicate){
+  const d=await database(name,store);
+  try{await new Promise((resolve,reject)=>{
+    const tx=d.transaction(store,'readwrite'),os=tx.objectStore(store);
+    if(!os.openCursor){resolve();return;}
+    const r=os.openCursor();
+    r.onsuccess=()=>{const c=r.result;if(!c)return;const v=c.value;
+      if(predicate(c.key)&&v?.settings&&Object.keys(v.settings).length)c.update({...v,settings:{}});
+      c.continue();
+    };
+    tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
+  });}finally{d.close();}
+}
+async function scrubLocalKeys(){
+  try{await scrubSettings('bestfoot-cloud-v2','kv',k=>String(k).startsWith('account:'));}catch(_){}
+  try{await scrubSettings('scout','kv',k=>k==='data');}catch(_){}
+  try{const old=JSON.parse(localStorage.getItem('scout'));if(old?.settings&&Object.keys(old.settings).length)localStorage.setItem('scout',JSON.stringify({...old,settings:{}}));}catch(_){}
+}
 async function readLegacy() {
   let data;
   try { data=await dbGet('scout','kv','data'); } catch (_) {}
   if (!data) try { data=JSON.parse(localStorage.getItem('scout')); } catch (_) {}
+  if(data?.settings)data.settings={};
   return data && Array.isArray(data.matches) ? data : null;
 }
 function rebuildKnown() { known=new Map(S.matches.map(m=>[m.id,canonical(m)])); }
@@ -145,7 +164,7 @@ function applyMode() {
   $('admin-tab').hidden=profile?.role!=='admin';
   document.querySelector('.tabbar').classList.toggle('admin',profile?.role==='admin');
   document.querySelector('[data-view="settings"]').disabled=readOnly;
-  document.querySelector('label[for="photo-input"]').hidden=readOnly;
+  $('btn-doc-match').hidden=readOnly;
   $('btn-manual-match').hidden=readOnly;
   $('btn-add-player').hidden=readOnly;
   for (const el of document.querySelectorAll('#match-title,#match-date,#match-competition,#team-name,#formation,#player-list input,#player-list .star,#fav-list textarea,#fav-list .star,#match-score input,#match-score .goal-add,#match-score .goal-delete')) el.disabled=readOnly;
@@ -283,7 +302,7 @@ $('btn-keep-local').onclick=async()=>{
 };
 
 function payloadForExport(matches,settings={}) {
-  return {schemaVersion:1,exportedAt:new Date().toISOString(),settings:{...settings,apiKey:''},matches};
+  return {schemaVersion:1,exportedAt:new Date().toISOString(),settings:{},matches};
 }
 async function exportArchive() {
   const data=payloadForExport(S.matches,readOnly?{}:S.settings);
@@ -320,11 +339,6 @@ $('btn-legacy-export').onclick=async()=>{
   const data=payloadForExport(legacy.matches,settingsData(legacy.settings));
   await saveBlob(new Blob([JSON.stringify(data,null,1)],{type:'application/json'}),'bestfoot-backup-precedente-'+data.exportedAt.slice(0,10)+'.json');
 };
-$('btn-legacy-settings').onclick=async()=>{
-  if(readOnly||profile?.role!=='admin'||!legacy||!confirm('Copiare le impostazioni AI del vecchio archivio in questo account, solo sul dispositivo corrente?'))return;
-  S.settings=settingsData(legacy.settings); await persistJournal(); renderSettings();toast('Impostazioni recuperate');
-};
-
 async function renderAdmin() {
   if(profile?.role!=='admin')return;
   $('admin-status').textContent='Caricamento…';
@@ -353,6 +367,7 @@ async function renderAdmin() {
       row.append(detail,actions);$('scout-list').append(row);
     }
   }catch(e){$('admin-status').textContent=btnError(e);}
+  await renderAiAdmin();
 }
 $('btn-admin-refresh').onclick=()=>void renderAdmin();
 $('invite-form').onsubmit=async e=>{
@@ -415,16 +430,17 @@ async function unlock() {
     if(!releaseLock && !(await acquireLock(who.id))) throw new Error('BESTFOOT è già aperto in un’altra scheda. Chiudila e riprova.');
     try{
       const data=await dbGet('bestfoot-cloud-v2','kv',journalKey(who.id));
-      S.settings=settingsData(data?.settings);S.lastBackup=data?.lastBackup||null;
+      S.settings={};S.lastBackup=data?.lastBackup||null;
       pending=new Map(Array.isArray(data?.pending)?data.pending:[]);
     }catch(_){pending=new Map();storageProblem='Archivio locale non accessibile; tieni aperta l’app fino alla sincronizzazione.';}
     const rows=await BF.list(who.id);
     profile=who; archiveOwner=who; readOnly=false; conflicts.clear(); problem='';
     loadRemote(rows,true);
+    await scrubLocalKeys();
     legacy=who.role==='admin'?await readLegacy():null;
     $('migration-panel').hidden=!legacy;
     $('migration-info').textContent=legacy?legacy.matches.length+' partite trovate sul dispositivo. Trasferiscile solo nell’account che deve esserne proprietario. La copia originale non sarà cancellata.':'';
-    $('btn-legacy-settings').hidden=!legacy?.settings;
+    await persistJournal();
     document.body.classList.remove('locked');
     show('matches'); if(pending.size)void flush();
   } catch(e) {
@@ -504,3 +520,32 @@ window.addEventListener('storage',e=>{
   if(BF.session()){await unlock();return;}
   authUI('login');
 })();
+
+async function renderAiOwn(){
+  const target=$('ai-own-status');if(!profile||readOnly)return;
+  const id=profile.id;
+  try{const a=await BF.aiStatus();if(profile?.id===id)target.textContent=a.ai_enabled?'AI disponibile · '+a.today_count+'/'+a.ai_daily_limit+' richieste oggi (UTC).':'AI disabilitata dall’amministratore.';}
+  catch(e){if(profile?.id===id)target.textContent='Stato AI non disponibile: '+btnError(e);}
+}
+$('btn-ai-status').onclick=()=>void renderAiOwn();
+async function renderAiAdmin(){
+  const box=$('ai-usage-list'), status=$('ai-admin-status');
+  box.replaceChildren();if(profile?.role!=='admin')return;
+  const id=profile.id;status.textContent='Caricamento statistiche AI…';
+  try{
+    const rows=await BF.aiStats();if(profile?.id!==id||profile.role!=='admin')return;
+    const usd=n=>Number(n||0).toLocaleString('it-IT',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:4});
+    status.textContent='Mese UTC · '+usd(rows.reduce((n,r)=>n+Number(r.month_cost||0),0))+' stimati · '+rows.reduce((n,r)=>n+Number(r.month_unknown||0),0)+' richieste senza costo noto. Incluse le richieste fallite.';
+    for(const r of rows){
+      const row=document.createElement('div');row.className='ai-user';
+      const name=document.createElement('strong');name.textContent=r.email;row.append(name);
+      const usage=document.createElement('small');usage.textContent='Oggi: '+r.today_count+'/'+r.ai_daily_limit+' · Mese: '+r.month_count+' richieste · '+r.month_input+' token input / '+r.month_output+' output · '+usd(r.month_cost)+' stimati · '+r.month_unknown+' senza costo noto';row.append(usage);
+      const label=document.createElement('label'), enabled=document.createElement('input');enabled.type='checkbox';enabled.checked=r.ai_enabled;label.append(enabled,document.createTextNode(' Abilita AI'));row.append(label);
+      const l=document.createElement('label'), limit=document.createElement('input');limit.type='number';limit.min=0;limit.max=100;limit.step=1;limit.value=r.ai_daily_limit;l.append(document.createTextNode('Limite giornaliero'),limit);row.append(l);
+      const b=document.createElement('button');b.className='btn small';b.textContent='Salva impostazioni AI';b.onclick=async()=>{
+        const n=Number(limit.value);if(!limit.value||!Number.isInteger(n)||n<0||n>100)return toast('Limite intero da 0 a 100.');
+        b.disabled=true;try{await BF.aiUpdate(r.id,enabled.checked,n);await renderAiAdmin();toast('Impostazioni AI salvate.');}catch(e){b.disabled=false;toast(btnError(e));}
+      };row.append(b);box.append(row);
+    }
+  }catch(e){if(profile?.id===id)status.textContent='Statistiche AI non disponibili: '+btnError(e);}
+}

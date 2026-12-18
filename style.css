@@ -324,3 +324,10 @@ body.locked .auth-screen { display:block; }
 .ai-user {display:grid;gap:8px}
 .ai-user label {display:flex;align-items:center;gap:8px}
 .ai-user input[type=number]{width:90px}
+
+/* Panchinari compatti: circa -35% di diametro visibile, bersaglio touch ampliato. */
+#tokens .token.bench text { font-size: 25px; }
+#tokens .token.bench .token-body { stroke-width: 3; }
+#tokens .token.bench.fav .token-body { stroke-width: 5; }
+#tokens .token.bench circle.bench-hit { fill: transparent; stroke: none; pointer-events: all; }
+#tokens .token.bench.sel circle.halo { stroke-width: 3; stroke-dasharray: 6 5; pointer-events: none; }

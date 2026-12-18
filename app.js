@@ -296,9 +296,21 @@ function layout(f) {
 }
 $('formation').onchange = e => { if (e.target.value) layout(e.target.value); else updateFormationLabel(); };
 
-function renderTokens() {
-  $('tokens').innerHTML = T().players.map((p,i) => { const pos = p.pos || defPos(i); return `<g class="token team-${team}${p.favorite ? ' fav' : ''}${p.id === sel ? ' sel' : ''}" data-id="${p.id}" transform="translate(${pos.x * W},${pos.y * H})"><circle class="halo" r="46"/><circle r="34"/><text>${esc(p.number === '' ? '·' : p.number)}</text></g>`; }).join('');
+// Panchina: i gettoni nella fascia superiore occupano meno spazio.
+// Preserva tutte le coordinate, anche quelle delle partite già archiviate.
+function compactToken(i,pos) {
+  if(pos.y < .20) return true;
+  if(i<11) return false;
+  const b=benchPos(i-11);
+  return Math.abs(pos.x-b.x)<.001 && Math.abs(pos.y-b.y)<.001;
 }
+function renderTokens() {
+  $('tokens').innerHTML = T().players.map((p,i) => {
+    const pos = p.pos || defPos(i), compact=compactToken(i,pos);
+    return `<g class="token team-${team}${compact?' bench':''}${p.favorite ? ' fav' : ''}${p.id === sel ? ' sel' : ''}" data-id="${p.id}" transform="translate(${pos.x * W},${pos.y * H})">${compact?'<circle class="bench-hit" r="30"/>':''}<circle class="halo" r="${compact?31:46}"/><circle class="token-body" r="${compact?22:34}"/><text>${esc(p.number === '' ? '·' : p.number)}</text></g>`;
+  }).join('');
+}
+
 function updateCaption() {
   const p = T().players.find(x => x.id === sel);
   $('cap-text').textContent = p ? `${p.number === '' ? '–' : p.number} · ${p.name || 'Senza nome'}${p.favorite ? ' ★' : ''}` : 'Tocca un gettone per vedere il giocatore';
@@ -332,7 +344,7 @@ pitch.addEventListener('pointermove', e => {
 });
 const endDrag = () => {
   if (!drag) return; drag.g.classList.remove('dragging');
-  if (drag.moved && !readOnly) { T().players.find(p => p.id === drag.id).pos = { x: +(drag.x / W).toFixed(4), y: +(drag.y / H).toFixed(4) }; touch(); }
+  if (drag.moved && !readOnly) { T().players.find(p => p.id === drag.id).pos = { x: +(drag.x / W).toFixed(4), y: +(drag.y / H).toFixed(4) }; touch(); renderTokens(); }
   else selectPlayer(drag.id); // tocco semplice: collega il gettone alla riga della lista
   drag = null;
 };

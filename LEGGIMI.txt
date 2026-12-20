@@ -1,9 +1,22 @@
-BESTFOOT SCOUTING 2.3 - Password minimo 8 caratteri
-Carica solo index.html, cloud-state.js e sw.js nella radice di GitHub, ramo main.
-Non caricare questo LEGGIMI nel repository.
-Commit: BESTFOOT 2.3 - Password 8
-In Supabase Authentication, verifica il provider Email e Minimum password length: 8.
-Non alterare inviti, altre regole di sicurezza, SMTP o dati.
-Attendi GitHub Pages, aggiorna con Ctrl+F5 e prova un invito con account di test:
-7 caratteri devono essere respinti; 8 devono essere accettati se rispettano le altre
-regole Supabase; conferma diversa deve essere respinta. Password esistenti invariate.
+BESTFOOT SCOUTING 2.3 - Rosa vuota
+Aggiornamento cumulativo per l'app 2.3: password 8, panchina compatta,
+distinte aggiunte alle partite esistenti, sostituzioni e gettoni raggruppati.
+
+Se l'elenco di una squadra è vuoto quando si crea una partita (anche dopo
+l'analisi di una distinta), si creano 20 posti con numeri provvisori 1–20,
+nomi e note vuoti, gettoni già disposti: 11 sul campo e 9 in panchina.
+Numeri, nomi, note, preferiti, modulo e posizione si possono modificare.
+Le liste già compilate, anche parziali, sono conservate senza aggiunte.
+Se nessuna delle due liste è compilata si creano 20 posti per squadra.
+Nelle vecchie partite selezionare la squadra vuota e premere
+"Prepara 20 giocatori vuoti". Il pulsante scompare dopo l'aggiunta e non
+compare negli archivi altrui in sola lettura. Nessuna riscrittura automatica.
+
+Caricare SOLO app.js, index.html, cloud-state.js, style.css, sw.js nella
+radice del repository GitHub (ramo main).
+Commit: BESTFOOT 2.3 - Rosa vuota
+Attendere la pubblicazione, Ctrl+F5 su PC, chiudere/riaprire la PWA sul telefono.
+Nessuna modifica Supabase, Edge Functions, secret o configurazione.
+Test automatici JavaScript con DOM e rete simulati superati.
+Test browser non eseguito: Chromium non disponibile nel suo ambiente;
+verificare sul PC e sul telefono dopo la pubblicazione.

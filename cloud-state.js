@@ -52,6 +52,19 @@ function matchData(raw) {
       if(!validMinute(g.minute))throw new Error('Minuto gol non valido nella partita '+m.id);
     }
   }
+  if(m.substitutions!=null){
+    if(!Array.isArray(m.substitutions)||m.substitutions.length>200)throw new Error('Sostituzioni non valide nella partita '+m.id);
+    const ids=new Set(),counts={A:0,B:0};
+    for(const x of m.substitutions){
+      if(!x||!validID(x.id)||ids.has(x.id)||!['A','B'].includes(x.team)||++counts[x.team]>100)
+        throw new Error('Sostituzione non valida nella partita '+m.id);
+      ids.add(x.id);
+      x.out=textField(x.out).slice(0,160);x.in=textField(x.in).slice(0,160);
+      for(const field of ['outPlayerId','inPlayerId'])if(x[field]!=null&&!validID(x[field]))throw new Error('Riferimento giocatore non valido nella partita '+m.id);
+      x.minute=minuteText(x.minute);
+      if(!validMinute(x.minute))throw new Error('Minuto sostituzione non valido nella partita '+m.id);
+    }
+  }
   return m;
 }
 function validateMatches(data) {
@@ -165,10 +178,14 @@ function applyMode() {
   document.querySelector('.tabbar').classList.toggle('admin',profile?.role==='admin');
   document.querySelector('[data-view="settings"]').disabled=readOnly;
   $('btn-doc-match').hidden=readOnly;
+  $('btn-add-match-docs').hidden=readOnly;
   $('btn-manual-match').hidden=readOnly;
   $('btn-add-player').hidden=readOnly;
+  $('btn-fill-roster').hidden=readOnly||!profile||!cur||!S.matches.includes(cur)||T().players.length!==0;
   for (const el of document.querySelectorAll('#match-title,#match-date,#match-competition,#team-name,#formation,#player-list input,#player-list .star,#fav-list textarea,#fav-list .star,#match-score input,#match-score .goal-add,#match-score .goal-delete')) el.disabled=readOnly;
   for(const el of document.querySelectorAll('#match-score .goal-add,#match-score .goal-delete'))el.hidden=readOnly;
+  for(const el of document.querySelectorAll('#match-subs input,#match-subs .sub-add,#match-subs .sub-delete'))el.disabled=readOnly;
+  for(const el of document.querySelectorAll('#match-subs .sub-add,#match-subs .sub-delete'))el.hidden=readOnly;
   // Non riabilitare per errore i due campi calcolati automaticamente.
   if(cur && typeof usesAutoScore==='function' && $('match-score')){
     for(const t of ['A','B'])$('score-'+t).disabled=readOnly || usesAutoScore(cur);

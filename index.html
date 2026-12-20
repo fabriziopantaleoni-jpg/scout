@@ -115,7 +115,24 @@
       </div>
     </section>
 
+    <section class="match-score match-subs" id="match-subs" aria-labelledby="subs-heading">
+      <h2 id="subs-heading">Sostituzioni</h2>
+      <div class="goals-team">
+        <div class="goals-heading"><strong id="subs-name-A">Squadra A</strong><button class="chip sub-add" id="sub-add-A" type="button">+ Sostituzione</button></div>
+        <ul class="goals-list" id="subs-A"></ul>
+        <p class="hint goals-empty" id="subs-empty-A" hidden>Nessuna sostituzione registrata.</p>
+        <datalist id="sub-players-A"></datalist>
+      </div>
+      <div class="goals-team">
+        <div class="goals-heading"><strong id="subs-name-B">Squadra B</strong><button class="chip sub-add" id="sub-add-B" type="button">+ Sostituzione</button></div>
+        <ul class="goals-list" id="subs-B"></ul>
+        <p class="hint goals-empty" id="subs-empty-B" hidden>Nessuna sostituzione registrata.</p>
+        <datalist id="sub-players-B"></datalist>
+      </div>
+    </section>
+
     <details id="match-photo-details" hidden><summary>Visualizza distinta originale</summary><div id="match-docs"></div></details>
+    <button class="btn" type="button" id="btn-add-match-docs">+ Aggiungi distinta</button>
 
     <div class="team-switch" role="tablist">
       <button role="tab" class="active" data-team="A" id="tab-team-A">Squadra A</button>
@@ -145,12 +162,14 @@
           </g>
           <g id="tokens"></g>
         </svg>
+        <p id="pitch-sub-legend" class="pitch-sub-legend" hidden><span>↓ Usciti</span><span>↑ Entrato</span><small>Trascina il gruppo per spostarlo.</small></p>
         <div class="pitch-actions">
           <select id="formation" aria-label="Modulo"></select>
         </div>
       </div>
 
       <ul class="player-list" id="player-list"></ul>
+      <button class="btn primary" id="btn-fill-roster" type="button" hidden>Prepara 20 giocatori vuoti</button>
       <button class="btn" id="btn-add-player">+ Aggiungi giocatore</button>
     </div>
   </section>

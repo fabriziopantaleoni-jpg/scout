@@ -360,3 +360,8 @@ body.locked .auth-screen { display:block; }
 .pitch-sub-legend span:nth-child(2) {color:var(--ink);font-weight:600}
 .pitch-sub-legend small {font-size:12px}
 .readonly .pitch-sub-legend small {display:none}
+
+/* Anteprima delle distinte analizzate dopo la creazione della partita. */
+#existing-ai-preview .doc-row {display:grid;gap:8px;overflow-wrap:anywhere}
+#existing-ai-preview textarea {resize:vertical;min-height:110px}
+#ai-merge-summary {overflow-wrap:anywhere}

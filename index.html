@@ -132,7 +132,7 @@
     </section>
 
     <details id="match-photo-details" hidden><summary>Visualizza distinta originale</summary><div id="match-docs"></div></details>
-    <button class="btn" type="button" id="btn-add-match-docs">+ Aggiungi distinta</button>
+    <button class="btn" type="button" id="btn-add-match-docs">+ Aggiungi o analizza distinta</button>
 
     <div class="team-switch" role="tablist">
       <button role="tab" class="active" data-team="A" id="tab-team-A">Squadra A</button>
@@ -240,6 +240,20 @@
     <button class="btn primary" id="d-ai">Analizza tutte le distinte con AI</button>
     <p class="hint" id="draft-status" role="status"></p>
     <div class="sheet-body" id="sheet-body"></div>
+    <div id="existing-ai-preview" hidden>
+      <p class="hint">Controlla i nomi e scegli la squadra della partita per ogni elenco. I giocatori già nominati non saranno sostituiti.</p>
+      <div class="doc-row" id="ai-roster-A">
+        <strong id="ai-roster-title-A"></strong>
+        <label class="field">Importa in <select id="ai-target-A"></select></label>
+        <textarea id="ai-players-A" rows="7" aria-label="Elenco AI 1"></textarea>
+      </div>
+      <div class="doc-row" id="ai-roster-B">
+        <strong id="ai-roster-title-B"></strong>
+        <label class="field">Importa in <select id="ai-target-B"></select></label>
+        <textarea id="ai-players-B" rows="7" aria-label="Elenco AI 2"></textarea>
+      </div>
+      <p class="hint" id="ai-merge-summary" role="status"></p>
+    </div>
     <div class="row">
       <button class="btn" id="sheet-cancel">Annulla</button>
       <button class="btn primary" id="sheet-ok">Crea partita</button>

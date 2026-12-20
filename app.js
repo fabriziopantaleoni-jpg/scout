@@ -559,12 +559,12 @@ function renderDocuments(box,docs,editable){
     if(editable && i>=(draft.originalCount||0)){
       button('↑',()=>moveDoc(i,-1),i===(draft.originalCount||0)||draft.working);
       button('↓',()=>moveDoc(i,1),i===docs.length-1||draft.working);
-      button('Rimuovi',()=>{if(!draft.working){draft.documents.splice(i,1);refreshDraft();}},draft.working);
+      button('Rimuovi',()=>{if(!draft.working){draft.documents.splice(i,1);clearExistingPreview();refreshDraft();}},draft.working);
     }
     row.append(controls);box.append(row);
   });
 }
-function moveDoc(i,delta){if(!draft||draft.working)return;const j=i+delta;if(i<(draft.originalCount||0)||j<(draft.originalCount||0)||j>=draft.documents.length)return;[draft.documents[i],draft.documents[j]]=[draft.documents[j],draft.documents[i]];refreshDraft();}
+function moveDoc(i,delta){if(!draft||draft.working)return;const j=i+delta;if(i<(draft.originalCount||0)||j<(draft.originalCount||0)||j>=draft.documents.length)return;[draft.documents[i],draft.documents[j]]=[draft.documents[j],draft.documents[i]];clearExistingPreview();refreshDraft();}
 function refreshDraft(){
   if(!draft)return;
   const existing=!!draft.matchId;
@@ -572,20 +572,21 @@ function refreshDraft(){
   for(const id of ['photo-input','gallery-input','pdf-input','sheet-cancel','d-nameA','d-nameB','d-A','d-B']){
     const el=$(id);if(el)el.disabled=!!draft.working;
   }
-  $('sheet-ok').disabled=!!draft.working||(existing&&draft.documents.length<=(draft.originalCount||0));
-  $('d-ai').disabled=existing||!!draft.working||!draft.documents.length;
+  $('d-ai').disabled=!!draft.working||!draft.documents.length;
+  if(existing)updateExistingPreview();
+  else $('sheet-ok').disabled=!!draft.working;
 }
 for(const id of ['photo-input','gallery-input','pdf-input'])$(id).onchange=async e=>{
   const files=Array.from(e.target.files);e.target.value='';
   if(!files.length||readOnly||!draft||draft.working)return;
   const active=draft;active.working=true;refreshDraft();
-  try{const docs=await BFDocs.load(files,active.documents);if(draft===active){active.documents=docs;$('draft-status').textContent=docs.length+' allegati pronti.';}}
+  try{const docs=await BFDocs.load(files,active.documents);if(draft===active){active.documents=docs;clearExistingPreview();$('draft-status').textContent=docs.length+' allegati pronti.';}}
   catch(err){if(draft===active)$('draft-status').textContent=err.message;}
   finally{if(draft===active){active.working=false;refreshDraft();}}
 };
 function openSheet() {
   if(readOnly)return;
-  draft={documents:[],working:false};
+  draft={documents:[],working:false};$('existing-ai-preview').hidden=true;
   $('sheet-title').textContent='Distinta e giocatori';$('sheet-ok').textContent='Crea partita';$('sheet-body').hidden=false;$('d-ai').hidden=false;
   const ph='Un giocatore per riga, es. 10 Rossi Marco';
   $('sheet-body').innerHTML=`<p class="hint">Lascia vuoto l’elenco della squadra senza distinta: verranno creati 20 posti numerati modificabili.</p><input id="d-nameA" placeholder="Nome Squadra A" style="margin:6px 0"><textarea id="d-A" rows="7" placeholder="${ph}" style="margin:6px 0"></textarea>
@@ -596,11 +597,11 @@ function openMatchDocuments(){
   if(readOnly||!profile||!cur||busy||draft)return;
   const docs=matchDocuments(cur);
   try{BFDocs.validate(docs);}catch(err){toast(err.message);return;}
-  draft={documents:docs.map(d=>({...d})),originalCount:docs.length,matchId:cur.id,ownerId:profile.id,base:canonical(docs),working:false};
+  draft={documents:docs.map(d=>({...d})),originalCount:docs.length,matchId:cur.id,ownerId:profile.id,base:canonical(docs),baseTeams:canonical(cur.teams),working:false};
   $('sheet-title').textContent='Aggiungi distinta';
   $('sheet-ok').textContent='Salva allegati';
-  $('sheet-body').hidden=true;$('d-ai').hidden=true;
-  $('draft-status').textContent='Aggiungi i file alla partita senza modificare giocatori o risultato.';
+  $('sheet-body').hidden=true;$('d-ai').hidden=false;$('existing-ai-preview').hidden=true;
+  $('draft-status').textContent='Aggiungi file oppure analizza con AI le distinte già presenti. Puoi salvare i soli allegati.';
   $('sheet').hidden=false;refreshDraft();
 }
 $('btn-add-match-docs').onclick=openMatchDocuments;
@@ -614,6 +615,84 @@ const parse = t => t.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
 const mk = a => a.map(x => ({ id: uid('p'), number: x.number ?? '', name: x.name || '', note: '', favorite: false, pos: null }));
 // Numeri provvisori 1–20; nessun nome inventato. Posizioni gestite dal campo esistente.
 const blankRoster = () => mk(Array.from({length:20},(_,i)=>({number:i+1,name:''})));
+// Importazione non distruttiva: unico numero/nome, o nuovo giocatore.
+function mergeRoster(players,incoming){
+  const next=players.map(p=>({...p}));
+  let filled=0,added=0,known=0,conflicts=0;
+  const conflictRows=[];
+  function conflict(x){conflicts++;conflictRows.push(subPlayerLabel(x));}
+  for(const x of incoming){
+    const name=String(x.name||'').trim(),num=String(x.number??'').trim();
+    if(!name)continue;
+    if(num&&incoming.some(y=>String(y.number??'').trim()===num&&subPlayerKey(y.name)!==subPlayerKey(name))){
+      conflict(x);continue;
+    }
+    const sameName=next.filter(p=>subPlayerKey(p.name)===subPlayerKey(name));
+    const sameNumber=num?next.filter(p=>String(p.number??'').trim()===num):[];
+    if(sameName.length){
+      if(sameName.length===1&&(!num||String(sameName[0].number??'')===num))known++;
+      else conflict(x);
+      continue;
+    }
+    if(sameNumber.length){
+      if(sameNumber.length===1&&!String(sameNumber[0].name||'').trim()){
+        sameNumber[0].name=name;filled++;
+      }else conflict(x);
+      continue;
+    }
+    next.push(...mk([{number:x.number,name}]));added++;
+  }
+  return {players:next,filled,added,known,conflicts,conflictRows};
+}
+function clearExistingPreview(){
+  if(!draft?.matchId)return;
+  draft.preview=false;$('existing-ai-preview').hidden=true;
+  $('ai-merge-summary').textContent='';
+}
+function existingPlan(){
+  const result={plans:[],invalid:false};
+  if(!draft?.matchId||!draft.preview||!cur)return result;
+  const targets=new Set();
+  for(const t of ['A','B']){
+    const target=$('ai-target-'+t).value;
+    if(!['A','B'].includes(target))continue;
+    const incoming=parse($('ai-players-'+t).value).filter(p=>p.name);
+    if(!incoming.length)continue;
+    if(targets.has(target)){result.invalid=true;continue;}
+    targets.add(target);
+    result.plans.push({target,...mergeRoster(cur.teams[target].players,incoming)});
+  }
+  return result;
+}
+function updateExistingPreview(){
+  const plan=existingPlan(),addedDocs=draft.documents.length>draft.originalCount;
+  const changes=plan.plans.some(p=>p.filled||p.added);
+  $('sheet-ok').textContent=changes?'Salva e aggiorna rose':'Salva allegati';
+  $('sheet-ok').disabled=!!draft.working||plan.invalid||(!addedDocs&&!changes);
+  if(!draft.preview)return;
+  for(const t of ['A','B'])for(const id of ['ai-target-','ai-players-'])$(id+t).disabled=!!draft.working;
+  $('ai-merge-summary').textContent=plan.invalid?'Assegna ogni elenco a una squadra diversa.':plan.plans.length?
+    plan.plans.map(p=>teamLabel(cur,p.target)+': '+p.filled+' nomi completati, '+p.added+' nuovi, '+p.known+' già presenti, '+p.conflicts+' conflitti ignorati.'+(p.conflictRows.length?' Da verificare: '+p.conflictRows.join('; ')+'.':'')).join(' '):
+    'Seleziona la squadra di destinazione per aggiornare la rosa.';
+}
+for(const t of ['A','B']){
+  $('ai-target-'+t).onchange=()=>{if(draft?.matchId)updateExistingPreview();};
+  $('ai-players-'+t).oninput=()=>{if(draft?.matchId)updateExistingPreview();};
+}
+function showExistingPreview(lineups){
+  draft.preview=true;$('existing-ai-preview').hidden=false;
+  for(const t of ['A','B']){
+    const source=lineups[t],name=String(source.name||'').trim(),players=source.players;
+    $('ai-roster-'+t).hidden=!players.length;
+    $('ai-roster-title-'+t).textContent=name||('Elenco '+t+' riconosciuto');
+    $('ai-players-'+t).value=players.map(p=>`${p.number??''} ${p.name}`.trim()).join('\n');
+    const select=$('ai-target-'+t);
+    select.innerHTML='<option value="">Non importare</option>'+['A','B'].map(k=>'<option value="'+k+'">'+esc(teamLabel(cur,k))+'</option>').join('');
+    const matching=['A','B'].filter(k=>name&&subPlayerKey(cur.teams[k].name)===subPlayerKey(name));
+    select.value=players.length&&matching.length===1?matching[0]:'';
+  }
+  updateExistingPreview();
+}
 const makeRoster = text => {
   const players = parse(text);
   return players.length ? mk(players) : blankRoster();
@@ -626,13 +705,22 @@ $('sheet-ok').onclick = () => {
       toast('Partita non disponibile. Riaprila e riprova.');return;
     }
     if(canonical(matchDocuments(cur))!==draft.base){toast('Le distinte sono cambiate. Annulla e riapri la partita.');return;}
-    if(draft.documents.length<=draft.originalCount)return;
+    const plan=existingPlan(),newDocs=draft.documents.length>draft.originalCount;
+    const changes=plan.plans.some(p=>p.filled||p.added);
+    if(plan.invalid||(!newDocs&&!changes))return;
+    if(changes&&canonical(cur.teams)!==draft.baseTeams){toast('La rosa è cambiata. Riapri la partita e riprova.');return;}
     try{BFDocs.validate(draft.documents);}catch(err){$('draft-status').textContent=err.message;return;}
-    cur.documents=draft.documents.map(d=>({...d}));
-    // La foto storica è stata copiata negli allegati senza ricodificarne i byte.
-    cur.sheetPhoto=null;
+    if(changes&&!confirm('Aggiornare le rose selezionate? I giocatori già nominati e i loro dati restano invariati.'))return;
+    if(newDocs){
+      cur.documents=draft.documents.map(d=>({...d}));
+      // La foto storica è stata copiata negli allegati senza ricodificarne i byte.
+      cur.sheetPhoto=null;
+    }
+    for(const p of plan.plans)if(p.filled||p.added)cur.teams[p.target].players=p.players;
     $('sheet').hidden=true;draft=null;
-    touch();renderMatchDocuments(true);toast('Distinta aggiunta. Verifica la sincronizzazione.');
+    touch();renderMatchDocuments(true);
+    if(changes){renderTeam();renderGoalOptions();renderSubOptions();}
+    toast(changes?'Rose aggiornate. Verifica la sincronizzazione.':'Distinta aggiunta. Verifica la sincronizzazione.');
     return;
   }
   const nA = $('d-nameA').value.trim(), nB = $('d-nameB').value.trim(), now = new Date().toISOString();
@@ -646,14 +734,21 @@ $('sheet-ok').onclick = () => {
 
 /* ---------- Estrazione Vision (Claude / OpenAI) ---------- */
 async function extract(){
-  if(readOnly||!draft||draft.matchId||draft.working||!draft.documents.length)return;
-  if(['d-nameA','d-nameB','d-A','d-B'].some(id=>$(id).value.trim())&&!confirm('Sostituire i dati già digitati con la lettura AI?'))return;
+  if(readOnly||!draft||draft.working||!draft.documents.length)return;
+  if(draft.matchId&&(!profile||profile.id!==draft.ownerId||!cur||cur.id!==draft.matchId||!S.matches.includes(cur)||busy))return;
+  if(!draft.matchId&&['d-nameA','d-nameB','d-A','d-B'].some(id=>$(id).value.trim())&&!confirm('Sostituire i dati già digitati con la lettura AI?'))return;
   if(!confirm('Inviare tutti gli allegati a Claude per estrarre le formazioni?'))return;
-  const active=draft;active.working=true;refreshDraft();$('draft-status').textContent='Analisi congiunta in corso…';
+  const active=draft;clearExistingPreview();active.working=true;refreshDraft();$('draft-status').textContent='Analisi congiunta in corso…';
   try{
     const docs=[];for(const d of active.documents)docs.push(await BFDocs.aiBlock(d));
     const result=await BF.vision(docs);
-    if(draft!==active||$('sheet').hidden)return;
+    if(draft!==active||$('sheet').hidden||readOnly)return;
+    if(active.matchId){
+      if(!profile||profile.id!==active.ownerId||!cur||cur.id!==active.matchId||!S.matches.includes(cur))return;
+      showExistingPreview(result.lineups);
+      $('draft-status').textContent='Analisi completata. Verifica gli elenchi e la squadra di destinazione.';
+      return;
+    }
     for(const t of ['A','B']){
       $('d-name'+t).value=result.lineups[t].name;
       $('d-'+t).value=result.lineups[t].players.map(p=>`${p.number??''} ${p.name}`.trim()).join('\n');
